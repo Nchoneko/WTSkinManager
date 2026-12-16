@@ -6,7 +6,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/Nchoneko/WTSkinManager)](https://github.com/Nchoneko/WTSkinManager/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2B-0078D6.svg)](#运行要求)
 
-> 当前版本 **v3.9.32**（程序内版本 `3.9.32.0`）。
+> 当前版本 **v3.9.33**（程序内版本 `3.9.33.0`）。
 >
 > 使用前请阅读 [用户协议](USER_AGREEMENT.md)；首次启动会要求同意协议。
 
@@ -23,7 +23,7 @@
 - **占用统计**：后台扫描涂装大小，左栏显示涂装数量与总占用。
 - **缺失目录处理**：可设置「每次询问 / 自动创建 / 关闭」，确认后创建空 `template_` 目录。
 - **更新**：应用内检查更新，可选国内镜像（`gh-proxy.com`，推荐）或 GitHub 源；延迟 2 秒重启，避免单实例冲突。
-- **图标**：载具图标与等级/权重离线显示；图标包独立分发，不随程序发布。
+- **图标**：载具图标与等级/权重离线显示；内置 3758 条载具数据、1822 条等级/权重；图标包清单 3679 条（3678 个可用图标），独立分发，不随程序发布。
 
 ## 运行要求
 
@@ -46,7 +46,7 @@
 - 123 云盘：https://1816316610.share.123pan.cn/123pan/mqhqVv-fDAG3?pwd=amUI
 - Google Drive: https://drive.google.com/file/d/1Xgo_oAew1j6c37l1pP0UnnIR8sXJ6fiU/view?usp=sharing
 
-图标包约 283 MB（单文件，非分卷），下载后解压即可得到 `vehicles.zip`。也可以在「设置 → 涂装包」里把 `vehicles.zip` 直接拖入导入。
+图标包约 291 MB（单文件，非分卷），下载后解压即可得到 `vehicles.zip`。也可以在「设置 → 涂装包」里把 `vehicles.zip` 直接拖入导入。
 
 ## 从源码构建
 
@@ -92,7 +92,7 @@ A small Windows tool for *War Thunder* third-party custom skins: drag skin packa
 [![Latest Release](https://img.shields.io/github/v/release/Nchoneko/WTSkinManager)](https://github.com/Nchoneko/WTSkinManager/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2B-0078D6.svg)](#requirements)
 
-> Current version **v3.9.32** (internal version `3.9.32.0`).
+> Current version **v3.9.33** (internal version `3.9.33.0`).
 >
 > Please read the [User Agreement](USER_AGREEMENT.md); you must accept it on first launch.
 
@@ -105,7 +105,7 @@ A small Windows tool for *War Thunder* third-party custom skins: drag skin packa
 - **Disk usage**: background size scan; the left sidebar shows skin count and total size.
 - **Missing folders**: policy of "ask every time / create automatically / off"; after confirmation the app creates an empty `template_` folder.
 - **Updates**: in-app update check with a choice between a China mirror (`gh-proxy.com`, recommended) and GitHub; restart is delayed by 2 seconds to avoid single-instance conflicts.
-- **Icons**: offline vehicle icons and rank/battle-rating; the icon pack is distributed separately and is not bundled.
+- **Icons**: offline vehicle icons and rank/battle-rating; 3758 vehicles and 1822 rank/BR records are built in; the icon pack lists 3679 entries (3678 available icons) and is distributed separately.
 
 ## Requirements
 
@@ -128,7 +128,7 @@ Vehicle icons are third-party artwork and are **not** included in the exe, the r
 - 123 Pan: https://1816316610.share.123pan.cn/123pan/mqhqVv-fDAG3?pwd=amUI
 - Google Drive: https://drive.google.com/file/d/1Xgo_oAew1j6c37l1pP0UnnIR8sXJ6fiU/view?usp=sharing
 
-The icon pack is about 283 MB as a single archive (not split); extract it to get `vehicles.zip`. You can also drag `vehicles.zip` into "Settings → Icon pack" to import it.
+The icon pack is about 291 MB as a single archive (not split); extract it to get `vehicles.zip`. You can also drag `vehicles.zip` into "Settings → Icon pack" to import it.
 
 ## Build from source
 

@@ -1212,7 +1212,7 @@ namespace WtSkin
             Cursor = Cursors.Hand;
             Font = Ui.CardSub;
             Height = Ui.HSecondary;
-            TabStop = true;
+            TabStop = false;
             _hoverT = new Tween(this, 0f);
         }
 
@@ -1307,10 +1307,6 @@ namespace WtSkin
                     new Rectangle(tx, 0, Math.Max(Ui.S(10), Width - tx - pad), Height),
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
                     TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-            if (Focused)
-            {
-                Ui.DrawFocus(g, r, Ui.RButton, Ui.TextSecondary);
-            }
         }
 
         protected override void Dispose(bool disposing)
@@ -2449,6 +2445,7 @@ namespace WtSkin
     internal class LanguageToggle : Control
     {
         public event EventHandler Toggled;
+        public bool Compact;
         private bool _hover;
         private bool _down;
 
@@ -2463,12 +2460,21 @@ namespace WtSkin
 
         public int PreferredWidth()
         {
-            int pad = Ui.S(12);
-            string prefix = Lang.T("语言 / Language：", "Language / 语言：");
-            int w = pad + TextRenderer.MeasureText(prefix, Ui.Small).Width;
-            w += TextRenderer.MeasureText("中文", Lang.English ? Ui.Small : Ui.SmallBold).Width + Ui.S(14);
+            return PreferredWidth(Compact);
+        }
+
+        public int PreferredWidth(bool compact)
+        {
+            int pad = Ui.S(10);
+            int w = pad;
+            if (!compact)
+            {
+                string prefix = Lang.T("语言 / Language：", "Language / 语言：");
+                w += TextRenderer.MeasureText(prefix, Ui.Small).Width;
+            }
+            w += TextRenderer.MeasureText("中文", Lang.English ? Ui.Small : Ui.SmallBold).Width + Ui.S(13);
             w += TextRenderer.MeasureText(" / ", Ui.Small).Width;
-            w += TextRenderer.MeasureText("English", Lang.English ? Ui.SmallBold : Ui.Small).Width + Ui.S(14);
+            w += TextRenderer.MeasureText("English", Lang.English ? Ui.SmallBold : Ui.Small).Width + Ui.S(13);
             return w + pad;
         }
 
@@ -2496,16 +2502,19 @@ namespace WtSkin
             Ui.DrawRound(g, r, Ui.S(10), _hover ? Ui.Accent : Ui.Stroke, Ui.BorderWidth);
 
             bool en = Lang.English;
-            int pad = Ui.S(12);
+            int pad = Ui.S(10);
             int y = 0;
             int h = Height;
-            string prefix = Lang.T("语言 / Language：", "Language / 语言：");
-            Size prefixSize = TextRenderer.MeasureText(prefix, Ui.Small);
-            Ui.DrawText(g, prefix, Ui.Small, Ui.TextDim,
-                    new Rectangle(pad, y, prefixSize.Width + Ui.S(2), h),
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-
-            int x = pad + prefixSize.Width;
+            int x = pad;
+            if (!Compact)
+            {
+                string prefix = Lang.T("语言 / Language：", "Language / 语言：");
+                Size prefixSize = TextRenderer.MeasureText(prefix, Ui.Small);
+                Ui.DrawText(g, prefix, Ui.Small, Ui.TextDim,
+                        new Rectangle(pad, y, prefixSize.Width + Ui.S(2), h),
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                x = pad + prefixSize.Width;
+            }
             Color activeFill = Ui.Mix(Ui.Panel, Ui.Accent, 0.20f);
             x = DrawSegment(g, x, "中文", "中文", !en, activeFill);
             Size slash = TextRenderer.MeasureText(" / ", Ui.Small);
@@ -2521,7 +2530,7 @@ namespace WtSkin
             string text = Lang.T(zh, en);
             Font font = active ? Ui.SmallBold : Ui.Small;
             Size size = TextRenderer.MeasureText(text, font);
-            int w = size.Width + Ui.S(14);
+            int w = size.Width + Ui.S(13);
             int h = Math.Max(Ui.S(22), size.Height + Ui.S(6));
             Rectangle pill = new Rectangle(x, (Height - h) / 2, w, h);
             if (active)

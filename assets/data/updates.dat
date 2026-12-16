@@ -4,8 +4,16 @@
 # 字段：date 发布日期 / data 该版本随包数据版本 / added 新增 / fixed 修复 /
 #       improved 改进 / removed 移除 / dataChanges 数据变更；同类条目可重复。
 schemaVersion=1
-dataVersion=2026.11.08.1
+dataVersion=2026.12.16.1
 
+[3.9.33]
+date=2026-12-16
+data=2026.12.16.1
+added=适配「幽灵 35」版本，新增 54 条载具数据（F-35A/F-35I、J-35、Su-35S、MiG-29M2 等）
+added=图标包可用图标由 3341 增至 3678，补齐历史缺失 288 个、新增 49 个
+improved=等级/权重与英文名称数据更新至 2026-12-16
+fixed=修复顶部站点按钮常驻焦点边框与右缘溢出
+fixed=窄窗口下标题、版本与副标题不再与按钮重叠
 [3.9.32]
 date=2026-11-18
 data=2026.11.11.3

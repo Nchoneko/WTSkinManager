@@ -1100,13 +1100,31 @@ namespace WtSkin
                 int liveW = Math.Max(Ui.S(124), TextRenderer.MeasureText(_liveButton.Text, _liveButton.Font).Width + Ui.S(56));
                 int row2Top = Ui.S(Row2Top);
                 int row2H = Ui.S(Row2Height);
-                int langW = _langButton.PreferredWidth();
-                // 与第一行「设置」按钮左边缘对齐，从左往右排。
+                // 语言按钮与「设置」左边缘对齐；两个站点按钮右对齐到窗口内容边距，避免顶到窗口右缘。
                 int left = chip.Left - Ui.Sp8 - Ui.S(76);
+                int right = ClientSize.Width - Ui.Sp12;
+                int avail = right - left;
+                int langW = _langButton.PreferredWidth(false);
+                bool compact = false;
+                if (langW + gap * 2 + liveW + wtW > avail)
+                {
+                    gap = Ui.S(4);
+                    if (langW + gap * 2 + liveW + wtW > avail)
+                    {
+                        compact = true;
+                        langW = _langButton.PreferredWidth(true);
+                    }
+                }
+                _langButton.Compact = compact;
                 _langButton.SetBounds(left, row2Top, langW, row2H);
-                int bx = left + langW + gap;
-                _liveButton.SetBounds(bx, row2Top, liveW, row2H);
-                _wtButton.SetBounds(bx + liveW + gap, row2Top, wtW, row2H);
+                int wtX = right - wtW;
+                int liveX = wtX - gap - liveW;
+                if (liveX < left + langW + gap)
+                {
+                    liveX = left + langW + gap;
+                }
+                _liveButton.SetBounds(liveX, row2Top, liveW, row2H);
+                _wtButton.SetBounds(wtX, row2Top, wtW, row2H);
             }
             if (_settingsButton != null)
             {
@@ -1370,7 +1388,8 @@ namespace WtSkin
             int versionTop = titleTop + (int)((titleLine - versionLine) * 0.78f);
             Size versionSize = TextRenderer.MeasureText(versionText, Ui.Small);
             Rectangle chipBounds = GameChipRect();
-            int versionMaxRight = chipBounds.Left - Ui.Sp12;
+            int settingsLeft = chipBounds.Left - Ui.Sp8 - Ui.S(76);
+            int versionMaxRight = settingsLeft - Ui.Sp8;
             if (versionX + versionSize.Width <= versionMaxRight)
             {
                 Rectangle vr = new Rectangle(versionX, versionTop, versionSize.Width + Ui.S(2), versionLine);
@@ -1388,9 +1407,11 @@ namespace WtSkin
                                         "War Thunder custom skins · detect / replace / back up");
             int row2Top = Ui.S(Row2Top);
             int row2H = Ui.S(Row2Height);
+            int subtitleMaxW = Math.Max(Ui.S(80), settingsLeft - tx - Ui.Sp8);
             Ui.DrawText(g, subtitle, Ui.CardSub, Ui.TextSecondary,
-                    new Rectangle(tx, row2Top, Ui.S(430), row2H),
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                    new Rectangle(tx, row2Top, subtitleMaxW, row2H),
+                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix |
+                    TextFormatFlags.EndEllipsis);
 
             if (_githubMark == null)
             {
@@ -1400,7 +1421,7 @@ namespace WtSkin
             int ghSize = Ui.S(18);
             int ghX = tx + subtitleSize.Width + Ui.Sp8;
             int ghY = row2Top + (row2H - ghSize) / 2;
-            if (_githubMark != null)
+            if (_githubMark != null && ghX + ghSize + Ui.Sp4 <= settingsLeft)
             {
                 Rectangle gh = new Rectangle(ghX, ghY, ghSize, ghSize);
                 Ui.DrawIconTinted(g, _githubMark, gh, _githubHover ? Ui.TextSecondary : Ui.TextWeak);
