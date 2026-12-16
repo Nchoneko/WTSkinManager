@@ -41,9 +41,9 @@
 
 图标属于第三方素材，**不随 exe、发行 zip 或 GitHub Release 提供**。可通过以下网盘获取，解压后得到 `vehicles.zip`：
 
-- 百度网盘：https://pan.baidu.com/s/1xxmhGCyle5F7KNd9OykdXA?pwd=97yx
+- 百度网盘：https://pan.baidu.com/s/1DMcRFAl16eaxmwVnKb-lEA?pwd=bedy
 - 夸克网盘：https://pan.quark.cn/s/dad0fa59501a
-- 123 云盘：https://1816316610.share.123pan.cn/123pan/mqhqVv-fDAG3?pwd=amUI
+- 123 云盘：https://1816316610.share.123pan.cn/123pan/mqhqVv-QiRG3?pwd=ilAq#
 - Google Drive: https://drive.google.com/file/d/1Xgo_oAew1j6c37l1pP0UnnIR8sXJ6fiU/view?usp=sharing
 
 图标包约 291 MB（单文件，非分卷），下载后解压即可得到 `vehicles.zip`。也可以在「设置 → 涂装包」里把 `vehicles.zip` 直接拖入导入。
@@ -123,9 +123,9 @@ A small Windows tool for *War Thunder* third-party custom skins: drag skin packa
 
 Vehicle icons are third-party artwork and are **not** included in the exe, the release zip or GitHub Releases. Download the pack from one of these cloud drives:
 
-- Baidu Pan: https://pan.baidu.com/s/1xxmhGCyle5F7KNd9OykdXA?pwd=97yx
+- Baidu Pan: https://pan.baidu.com/s/1DMcRFAl16eaxmwVnKb-lEA?pwd=bedy
 - Quark: https://pan.quark.cn/s/dad0fa59501a
-- 123 Pan: https://1816316610.share.123pan.cn/123pan/mqhqVv-fDAG3?pwd=amUI
+- 123 Pan: https://1816316610.share.123pan.cn/123pan/mqhqVv-QiRG3?pwd=ilAq#
 - Google Drive: https://drive.google.com/file/d/1Xgo_oAew1j6c37l1pP0UnnIR8sXJ6fiU/view?usp=sharing
 
 The icon pack is about 291 MB as a single archive (not split); extract it to get `vehicles.zip`. You can also drag `vehicles.zip` into "Settings → Icon pack" to import it.

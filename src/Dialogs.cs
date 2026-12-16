@@ -1074,7 +1074,7 @@ namespace WtSkin
             baidu.Badge = Lang.T("百", "B");
             baidu.Title = Lang.T("百度网盘", "Baidu Pan");
             baidu.SetBounds(Ui.S(8), Ui.S(122), Ui.S(139), Ui.S(56));
-            baidu.Open += delegate { OpenUrl("https://pan.baidu.com/s/1xxmhGCyle5F7KNd9OykdXA?pwd=97yx"); };
+            baidu.Open += delegate { OpenUrl("https://pan.baidu.com/s/1DMcRFAl16eaxmwVnKb-lEA?pwd=bedy"); };
             _pageIcons.Controls.Add(baidu);
             DownloadLinkButton quark = new DownloadLinkButton();
             quark.Badge = Lang.T("夸", "Q");
@@ -1086,7 +1086,7 @@ namespace WtSkin
             pan123.Badge = "123";
             pan123.Title = Lang.T("123 云盘", "123 Pan");
             pan123.SetBounds(Ui.S(310), Ui.S(122), Ui.S(139), Ui.S(56));
-            pan123.Open += delegate { OpenUrl("https://1816316610.share.123pan.cn/123pan/mqhqVv-fDAG3?pwd=amUI#"); };
+            pan123.Open += delegate { OpenUrl("https://1816316610.share.123pan.cn/123pan/mqhqVv-QiRG3?pwd=ilAq#"); };
             _pageIcons.Controls.Add(pan123);
             DownloadLinkButton google = new DownloadLinkButton();
             google.Badge = "G";
@@ -1095,7 +1095,7 @@ namespace WtSkin
             google.Open += delegate { OpenUrl("https://drive.google.com/file/d/1Xgo_oAew1j6c37l1pP0UnnIR8sXJ6fiU/view?usp=sharing"); };
             _pageIcons.Controls.Add(google);
 
-            PageLabel(_pageIcons, Lang.T("图标包约 283 MB（单文件，非分卷）：下载后解压得到 vehicles.zip，可放到程序目录或直接拖入下方区域。", "The icon pack is about 283 MB as a single archive: extract it to get vehicles.zip, then place it in the program folder or drop it below."),
+            PageLabel(_pageIcons, Lang.T("图标包约 291 MB（单文件，非分卷）：下载后解压得到 vehicles.zip，可放到程序目录或直接拖入下方区域。", "The icon pack is about 291 MB as a single archive: extract it to get vehicles.zip, then place it in the program folder or drop it below."),
                       8, 190, 592, 22, Ui.Small, Ui.TextFaint);
 
             Panel drop = new Panel();
