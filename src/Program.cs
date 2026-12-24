@@ -44,7 +44,7 @@ namespace WtSkin
                 Config.InstallDir = Config.DetectInstallDir();
                 Config.Load();
                 Ui.SetTheme(Config.ThemeIndex);
-                Ui.Animations = false;
+                Ui.RefreshMotion();
                 Ui.Init(Native.GetDpiScale() * (Config.ZoomPercent / 100f), Config.ZoomPercent / 100f);
                 uiReady = true;
 
@@ -100,8 +100,7 @@ namespace WtSkin
                     Config.InstallDir = Config.DetectInstallDir();
                     Config.Load();
                     Ui.SetTheme(Config.ThemeIndex);
-                    // 全部界面动画关闭：淡入/滑入/分页过渡/浮层渐变都不再执行
-                    Ui.Animations = false;
+                    Ui.RefreshMotion();
                     Ui.Init(Native.GetDpiScale() * (Config.ZoomPercent / 100f), Config.ZoomPercent / 100f);
                 }
 

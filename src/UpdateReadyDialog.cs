@@ -11,10 +11,12 @@ namespace WtSkin
     internal class UpdateProgressBar : Control
     {
         private double _value;
+        private readonly Tween _fill;
         private bool _complete;
 
         public UpdateProgressBar()
         {
+            _fill = new Tween(this, 0) { EaseOut = true };
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = Ui.Panel;
@@ -37,6 +39,12 @@ namespace WtSkin
             {
                 return;
             }
+            if (complete || clamped < _value) _fill.Snap((float)clamped);
+            else
+            {
+                _fill.Step();
+                _fill.To((float)clamped, 130);
+            }
             _value = clamped;
             _complete = complete;
             Invalidate();
@@ -51,7 +59,7 @@ namespace WtSkin
             Rectangle track = new Rectangle(0, 0, Width, height);
             Ui.FillRound(g, track, radius, Ui.PanelActive);
 
-            int filled = (int)Math.Round(Width * _value);
+            int filled = (int)Math.Round(Width * _fill.Value);
             if (filled > 0)
             {
                 Rectangle fill = new Rectangle(0, 0, Math.Max(filled, radius * 2), height);

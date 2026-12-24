@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace WtSkin
@@ -82,7 +83,11 @@ namespace WtSkin
             {
                 for (int i = 0; i < _notes.Count; i++)
                 {
-                    if (_notes[i].Version != null && _notes[i].Version.IsSame(version))
+                    var candidate = _notes[i].Version;
+                    if (candidate != null && (candidate.IsSame(version) ||
+                        (candidate.Major == 0 && version.Major != 0 && version.Revision == 0 &&
+                         candidate.Minor == version.Major && candidate.Patch == version.Minor &&
+                         candidate.Revision == version.Patch)))
                     {
                         return _notes[i];
                     }
@@ -117,28 +122,13 @@ namespace WtSkin
             }
             lock (Sync)
             {
-                for (int i = 0; i < _notes.Count; i++)
-                {
-                    ReleaseNote note = _notes[i];
-                    if (note.Version == null)
-                    {
-                        continue;
-                    }
-                    if (note.Version.CompareTo(newest.Version) > 0)
-                    {
-                        continue;
-                    }
-                    if (note.Version.CompareTo(olderExclusive) <= 0)
-                    {
-                        continue;
-                    }
-                    result.Add(note);
-                }
-                if (_notes.Count > 0 && olderExclusive.CompareTo(_notes[_notes.Count - 1].Version) < 0)
-                {
-                    truncatedOlder = true;
-                }
+                int start = _notes.IndexOf(newest);
+                int end = _notes.IndexOf(Find(olderExclusive));
+                truncatedOlder = end < 0;
+                if (end < 0) end = _notes.Count;
+                for (int i = start; i < end; i++) result.Add(_notes[i]);
             }
+
             // 旧版本本身没有收录在日志里：也要标注「更早版本的变更未收录」。
             if (!truncatedOlder && Find(olderExclusive) == null)
             {
@@ -184,10 +174,10 @@ namespace WtSkin
                 {
                     _error = "读取更新日志失败：" + ex.Message;
                 }
-                _notes.Sort(delegate(ReleaseNote a, ReleaseNote b)
-                {
-                    return b.Version.CompareTo(a.Version);
-                });
+                // Stable order preserves the file's newest-first sequence for same-day releases.
+                var sorted = _notes.OrderByDescending(n => n.Date, StringComparer.Ordinal).ToList();
+                _notes.Clear();
+                _notes.AddRange(sorted);
             }
         }
 

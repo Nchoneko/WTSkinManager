@@ -8,9 +8,8 @@ using System.Windows.Forms;
 namespace WtSkin
 {
     /// <summary>设置页里的小字链接：手型光标、悬停下划线，不抢焦点。</summary>
-    internal class LinkText : Control
+    internal class LinkText : MotionControl
     {
-        private bool _hover;
 
         public LinkText()
         {
@@ -24,20 +23,6 @@ namespace WtSkin
             Height = Ui.S(20);
         }
 
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            _hover = true;
-            Invalidate();
-            base.OnMouseEnter(e);
-        }
-
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            _hover = false;
-            Invalidate();
-            base.OnMouseLeave(e);
-        }
-
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -46,12 +31,12 @@ namespace WtSkin
             Ui.DrawText(g, Text, Font, Enabled ? ForeColor : Ui.TextFaint, r,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
                     TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-            if (_hover)
+            if (HoverAmount > 0)
             {
                 Size size = TextRenderer.MeasureText(Text, Font);
                 int width = Math.Min(size.Width, Width);
                 int y = Height / 2 + Ui.S(7);
-                using (Pen pen = new Pen(ForeColor, 1f))
+                using (Pen pen = new Pen(Ui.Mix(BackColor, ForeColor, HoverAmount), 1f))
                 {
                     g.DrawLine(pen, 0, y, width, y);
                 }
@@ -63,7 +48,8 @@ namespace WtSkin
     internal class Spinner : Control
     {
         private readonly Timer _timer;
-        private int _angle;
+        private readonly System.Diagnostics.Stopwatch _time = new System.Diagnostics.Stopwatch();
+        private float _angle;
         private bool _running;
 
         public Spinner()
@@ -75,10 +61,11 @@ namespace WtSkin
             Height = Ui.S(16);
             Visible = false;
             _timer = new Timer();
-            _timer.Interval = 60;
+            _timer.Interval = 20;
             _timer.Tick += delegate
             {
-                _angle = (_angle + 30) % 360;
+                if (!Ui.Animations || !Visible) { _timer.Stop(); return; }
+                _angle = (float)(_time.Elapsed.TotalMilliseconds * 0.36 % 360);
                 Invalidate();
             };
         }
@@ -88,7 +75,8 @@ namespace WtSkin
             _running = true;
             Visible = true;
             _angle = 0;
-            _timer.Start();
+            _time.Restart();
+            if (Ui.Animations && Visible) _timer.Start();
             Invalidate();
             if (Parent != null)
             {
@@ -99,6 +87,7 @@ namespace WtSkin
         public void Stop()
         {
             _running = false;
+            _time.Stop();
             _timer.Stop();
             Visible = false;
             Invalidate();
@@ -145,6 +134,8 @@ namespace WtSkin
     internal class UpdateBanner : Control
     {
         private string _versionText = "";
+        private readonly Tween _viewLight;
+        private readonly Tween _closeLight;
         private bool _hoverView;
         private bool _hoverClose;
 
@@ -153,6 +144,8 @@ namespace WtSkin
 
         public UpdateBanner()
         {
+            _viewLight = new Tween(this, 0);
+            _closeLight = new Tween(this, 0);
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = Ui.Panel;
@@ -199,27 +192,27 @@ namespace WtSkin
                     TextFormatFlags.EndEllipsis);
 
             Rectangle view = ViewRect();
-            Color viewColor = _hoverView ? Ui.AccentDeep : Ui.Accent;
+            Color viewColor = Ui.Mix(Ui.Accent, Ui.AccentDeep, _viewLight.Value);
             Ui.DrawText(g, Lang.T("查看", "View"), Ui.BodyBold, viewColor, view,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-            if (_hoverView)
+            if (_viewLight.Value > 0)
             {
                 int y = view.Top + view.Height / 2 + Ui.S(9);
                 int x = view.Left + view.Width / 2 - Ui.S(14);
-                using (Pen pen = new Pen(viewColor, 1f))
+                using (Pen pen = new Pen(Ui.Mix(BackColor, viewColor, _viewLight.Value), 1f))
                 {
                     g.DrawLine(pen, x, y, x + Ui.S(28), y);
                 }
             }
 
             Rectangle close = CloseRect();
-            if (_hoverClose)
+            if (_closeLight.Value > 0)
             {
                 Ui.FillRound(g, new Rectangle(close.X + Ui.S(8), close.Y + Ui.S(8),
                                               close.Width - Ui.S(16), close.Height - Ui.S(16)),
-                             Ui.S(6), Ui.PanelHover);
+                             Ui.S(6), Ui.Mix(BackColor, Ui.PanelHover, _closeLight.Value));
             }
-            using (Pen pen = new Pen(_hoverClose ? Ui.Text : Ui.TextDim, 1.4f))
+            using (Pen pen = new Pen(Ui.Mix(Ui.TextDim, Ui.Text, _closeLight.Value), 1.4f))
             {
                 int cx = close.Left + close.Width / 2;
                 int cy = close.Top + close.Height / 2;
@@ -235,6 +228,8 @@ namespace WtSkin
             bool close = CloseRect().Contains(e.Location);
             if (view != _hoverView || close != _hoverClose)
             {
+                _viewLight.To(view ? 1 : 0, Tok.MotionMs);
+                _closeLight.To(close ? 1 : 0, Tok.MotionMs);
                 _hoverView = view;
                 _hoverClose = close;
                 Cursor = (view || close) ? Cursors.Hand : Cursors.Default;
@@ -245,6 +240,8 @@ namespace WtSkin
 
         protected override void OnMouseLeave(EventArgs e)
         {
+            _viewLight.To(0, Tok.MotionMs);
+            _closeLight.To(0, Tok.MotionMs);
             _hoverView = false;
             _hoverClose = false;
             Cursor = Cursors.Default;
@@ -1235,7 +1232,7 @@ namespace WtSkin
                        (existing > 0 ? Lang.T("，断点续传起始 ", ", resume at ") + existing + Lang.T(" 字节", " bytes") : ""));
             UpdateDownloader downloader = new UpdateDownloader(version, downloadUrl, _result.Sha256,
                                                                shaUrl, _result.DownloadSize,
-                                                               OnDownloadProgress, OnDownloadDone);
+                                                               OnDownloadProgress, OnDownloadDone, _result.PublishedAt);
             _downloader = downloader;
             downloader.Start();
         }

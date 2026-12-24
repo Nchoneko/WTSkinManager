@@ -18,6 +18,7 @@ namespace WtSkin
     internal static class VehicleIcons
     {
         private const int CacheLimit = 96;
+        public static int Revision { get; private set; }
         private static readonly object Sync = new object();
         private static readonly Dictionary<string, Bitmap> Cache =
             new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
@@ -107,6 +108,7 @@ namespace WtSkin
                 {
                     try { bitmap.Dispose(); } catch { }
                 }
+                Revision++;
                 Cache.Clear();
                 Lru.Clear();
             }
@@ -210,6 +212,7 @@ namespace WtSkin
                 {
                     try { pair.Value.Dispose(); } catch { }
                 }
+                Revision++;
                 Cache.Clear();
                 Lru.Clear();
                 _placeholderLoaded = false;
@@ -324,7 +327,7 @@ namespace WtSkin
                     StringFormat format = new StringFormat();
                     format.Alignment = StringAlignment.Center;
                     format.LineAlignment = StringAlignment.Center;
-                    g.DrawString("暂无图标", font, text, new RectangleF(0, 154, 192, 30), format);
+                    g.DrawString(Lang.T("暂无图标", "No icon"), font, text, new RectangleF(0, 154, 192, 30), format);
                 }
             }
             return bitmap;

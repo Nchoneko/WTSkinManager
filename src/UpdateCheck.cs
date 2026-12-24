@@ -72,12 +72,13 @@ namespace WtSkin
         }
     }
 
-    /// <summary>update-cache.ini 的内存形态。LastCheckTime 与 NotifiedVersion 同时用于去重。</summary>
+    /// <summary>update-cache.ini 的内存形态。LastCheckTime 与 NotifiedPublishedAt 同时用于去重。</summary>
     internal class UpdateCache
     {
         public DateTime LastCheck = DateTime.MinValue;
         public string LastState = "";
         public string LatestVersion = "";
+        public string ReleaseTitle = "";
         public string PublishedAt = "";
         public string Body = "";
         public string DownloadUrl = "";
@@ -85,7 +86,7 @@ namespace WtSkin
         public long DownloadSize;
         public string Sha256 = "";
         public string Sha256Url = "";
-        public string NotifiedVersion = "";
+        public string NotifiedPublishedAt = "";
         public string LastFailure = "";
         public string LastError = "";
 
@@ -224,13 +225,13 @@ namespace WtSkin
                     if (cached != null)
                     {
                         Config.Log("更新检查：" + tag + " 命中 10 分钟缓存 → " +
-                                   (cached.State == UpdateState.Failed ? "失败/" + cached.FailureText : "版本 " + cached.VersionText));
+                                   (cached.Failure != UpdateFailure.None ? "失败/" + cached.FailureText : "版本 " + cached.VersionText));
                         return cached;
                     }
                 }
             }
 
-            string url = Config.UpdateApiLatest;
+            string url = Config.UpdateApiList;
             if (!IsHttpUrl(url))
             {
                 Config.Log("更新检查：" + tag + " 端点无效：" + url);
@@ -249,36 +250,44 @@ namespace WtSkin
 
             try
             {
-                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
-                request.UserAgent = UserAgent;
-                request.Accept = "application/vnd.github+json";
-                request.Timeout = TimeoutMs;
-                request.ReadWriteTimeout = TimeoutMs;
-                request.AllowAutoRedirect = true;
-                request.Proxy = null; // 直连官方端点，不走第三方代理/镜像
-                request.KeepAlive = false;
-                request.CachePolicy = new RequestCachePolicy(RequestCacheLevel.NoCacheNoStore);
+                Dictionary<string, object> newest = null;
+                var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                while (url.Length > 0)
+                {
+                    if (!visited.Add(url)) return Failure(UpdateFailure.Format, "Repeated page", cache);
+                    HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+                    request.UserAgent = UserAgent;
+                    request.Accept = "application/vnd.github+json";
+                    request.Timeout = TimeoutMs;
+                    request.ReadWriteTimeout = TimeoutMs;
+                    request.AllowAutoRedirect = true;
+                    request.Proxy = null; // 直连官方端点，不走第三方代理/镜像
+                    request.KeepAlive = false;
+                    request.CachePolicy = new RequestCachePolicy(RequestCacheLevel.NoCacheNoStore);
 
-                response = (HttpWebResponse)request.GetResponse();
-                string json;
-                using (Stream stream = response.GetResponseStream())
-                using (StreamReader reader = new StreamReader(stream, Encoding.UTF8))
-                {
-                    json = reader.ReadToEnd();
-                }
-                int status = (int)response.StatusCode;
-                response.Close();
-                response = null;
-                if (status < 200 || status > 299)
-                {
-                    if (status == 403 || status == 429)
+                    response = (HttpWebResponse)request.GetResponse();
+                    string json;
+                    using (Stream stream = response.GetResponseStream())
+                    using (StreamReader reader = new StreamReader(stream, Encoding.UTF8))
                     {
-                        return Failure(UpdateFailure.RateLimit, "HTTP " + status, cache);
+                        json = reader.ReadToEnd();
                     }
-                    return Failure(UpdateFailure.Format, "HTTP " + status, cache);
+                    var releases = Json.Parse(json) as List<object>;
+                    if (releases == null) return Failure(UpdateFailure.Format, "Invalid release list", cache);
+                    newest = ReleaseDates.Latest(releases, newest);
+                    string link = response.Headers["Link"] ?? "";
+                    response.Close();
+                    response = null;
+                    Match next = Regex.Match(link, @"<([^>]+)>\s*;\s*rel=""next""");
+                    url = next.Success ? next.Groups[1].Value : "";
+                    if (url.Length != 0 && (!IsHttpUrl(url) ||
+                        !string.Equals(new Uri(url).GetLeftPart(UriPartial.Path),
+                            new Uri(Config.UpdateApiList).GetLeftPart(UriPartial.Path), StringComparison.OrdinalIgnoreCase)))
+                        return Failure(UpdateFailure.Format, "Invalid release page", cache);
                 }
-                return Parse(json, cache);
+                return Parse(newest, cache);
             }
+
             catch (WebException ex)
             {
                 HttpWebResponse errorResponse = ex.Response as HttpWebResponse;
@@ -337,22 +346,14 @@ namespace WtSkin
             }
         }
 
-        private static UpdateCheckResult Parse(string json, UpdateCache previous)
+        internal static UpdateCheckResult Parse(Dictionary<string, object> obj, UpdateCache previous)
         {
-            object parsed = null;
-            try
-            {
-                parsed = Json.Parse(json);
-            }
-            catch (Exception ex)
-            {
-                return Failure(UpdateFailure.Format, "JSON 解析失败：" + ex.Message, previous);
-            }
-            Dictionary<string, object> obj = parsed as Dictionary<string, object>;
-            if (obj == null)
-            {
-                return Failure(UpdateFailure.Format, "JSON 根节点不是对象", previous);
-            }
+            DateTime publishedUtc;
+            if (obj == null || object.Equals(Json.Get(obj, "draft"), true) ||
+                object.Equals(Json.Get(obj, "prerelease"), true) ||
+                !ReleaseDates.TryUtc(Json.Str(obj, "published_at"), out publishedUtc))
+                return Failure(UpdateFailure.Format, "Invalid published_at", previous);
+
             string tag = Json.Str(obj, "tag_name");
             if (tag.Length == 0)
             {
@@ -412,12 +413,14 @@ namespace WtSkin
             result.Sha256 = ParseShaFromBody(Json.Str(obj, "body"));
             result.Sha256Url = shaUrl;
             result.CheckedAt = DateTime.Now;
-            result.State = latest.CompareTo(result.Current) > 0 ? UpdateState.NewVersion : UpdateState.UpToDate;
+            string title = Json.Str(obj, "name").Replace("\r", " ").Replace("\n", " ");
+            result.State = Decide(result.Latest, title, published);
 
             UpdateCache cache = previous == null ? new UpdateCache() : previous;
             cache.LastCheck = result.CheckedAt;
             cache.LastState = "ok";
             cache.LatestVersion = latest.ToDisplay();
+            cache.ReleaseTitle = title;
             cache.PublishedAt = published;
             cache.Body = body;
             cache.DownloadUrl = result.DownloadUrl;
@@ -511,6 +514,7 @@ namespace WtSkin
                     }
                     cache.LastState = ReadKey(path, "lastState", "LastState");
                     cache.LatestVersion = ReadKey(path, "latestVersion", "LatestVersion");
+                    cache.ReleaseTitle = ReadKey(path, "releaseTitle", "ReleaseTitle");
                     cache.PublishedAt = ReadKey(path, "publishedAt", "PublishedAt");
                     cache.DownloadUrl = ReadKey(path, "downloadUrl", "DownloadUrl");
                     cache.ReleaseUrl = ReadKey(path, "releaseUrl", "ReleaseUrl");
@@ -522,7 +526,7 @@ namespace WtSkin
                     {
                         cache.DownloadSize = downloadSize;
                     }
-                    cache.NotifiedVersion = ReadKey(path, "notifiedVersion", "NotifiedVersion");
+                    cache.NotifiedPublishedAt = ReadKey(path, "notifiedPublishedAt", "NotifiedPublishedAt");
                     cache.LastFailure = ReadKey(path, "lastFailure", "LastFailure");
                     cache.LastError = ReadKey(path, "lastError", "LastError");
                     string body = ReadKey(path, "body", "Body");
@@ -580,6 +584,7 @@ namespace WtSkin
                         : cache.LastCheck.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)));
                     sb.AppendLine("lastState=" + cache.LastState);
                     sb.AppendLine("latestVersion=" + cache.LatestVersion);
+                    sb.AppendLine("releaseTitle=" + cache.ReleaseTitle);
                     sb.AppendLine("publishedAt=" + cache.PublishedAt);
                     sb.AppendLine("body=" + body);
                     sb.AppendLine("downloadUrl=" + cache.DownloadUrl);
@@ -587,7 +592,7 @@ namespace WtSkin
                     sb.AppendLine("downloadSize=" + cache.DownloadSize.ToString(CultureInfo.InvariantCulture));
                     sb.AppendLine("sha256=" + cache.Sha256);
                     sb.AppendLine("sha256Url=" + cache.Sha256Url);
-                    sb.AppendLine("notifiedVersion=" + cache.NotifiedVersion);
+                    sb.AppendLine("notifiedPublishedAt=" + cache.NotifiedPublishedAt);
                     sb.AppendLine("lastFailure=" + cache.LastFailure);
                     sb.AppendLine("lastError=" + cache.LastError);
                     string text = sb.ToString();
@@ -617,6 +622,12 @@ namespace WtSkin
             }
         }
 
+        private static UpdateState Decide(SemVer latest, string title, string published)
+        {
+            return ReleaseDates.IsNew(CurrentVersion().ToDisplay(), ReleaseDates.Baseline(), latest.ToDisplay(), title, published)
+                ? UpdateState.NewVersion : UpdateState.UpToDate;
+        }
+
         private static UpdateCheckResult FromCache(UpdateCache cache)
         {
             if (cache == null)
@@ -637,7 +648,7 @@ namespace WtSkin
             result.FromCache = true;
             if (string.Equals(cache.LastState, "failed", StringComparison.OrdinalIgnoreCase))
             {
-                result.State = UpdateState.Failed;
+                result.State = UpdateState.UpToDate;
                 result.Failure = ParseFailure(cache.LastFailure);
                 result.ErrorDetail = cache.LastError;
                 return result;
@@ -646,9 +657,7 @@ namespace WtSkin
             {
                 return null;
             }
-            result.State = result.Latest.CompareTo(result.Current) > 0
-                ? UpdateState.NewVersion
-                : UpdateState.UpToDate;
+            result.State = Decide(result.Latest, cache.ReleaseTitle, cache.PublishedAt);
             return result;
         }
 
@@ -664,38 +673,19 @@ namespace WtSkin
             return FromCache(cache);
         }
 
-        public static bool ShouldNotify(SemVer version)
+        public static bool ShouldNotify(string published)
         {
-            if (version == null)
-            {
-                return false;
-            }
+            DateTime date, previous;
+            if (!ReleaseDates.TryUtc(published, out date)) return false;
             UpdateCache cache = ReadCache();
-            if (cache == null || cache.NotifiedVersion.Length == 0)
-            {
-                return true;
-            }
-            SemVer notified;
-            if (!SemVer.TryParse(cache.NotifiedVersion, out notified) || notified == null)
-            {
-                return true;
-            }
-            return !notified.IsSame(version);
+            return cache == null || !ReleaseDates.TryUtc(cache.NotifiedPublishedAt, out previous) || date > previous;
         }
 
-        /// <summary>关闭提示条 / 点「查看」后调用；同一版本不再提示。</summary>
-        public static void MarkNotified(SemVer version)
+        public static void MarkNotified(string published)
         {
-            if (version == null)
-            {
-                return;
-            }
-            UpdateCache cache = ReadCache();
-            if (cache == null)
-            {
-                cache = new UpdateCache();
-            }
-            cache.NotifiedVersion = version.ToDisplay();
+            if (!ShouldNotify(published)) return;
+            var cache = ReadCache() ?? new UpdateCache();
+            cache.NotifiedPublishedAt = published;
             WriteCache(cache);
         }
 
@@ -724,10 +714,10 @@ namespace WtSkin
             return "format";
         }
 
-        private static UpdateCheckResult Failure(UpdateFailure failure, string detail, UpdateCache previous)
+        internal static UpdateCheckResult Failure(UpdateFailure failure, string detail, UpdateCache previous)
         {
             UpdateCheckResult result = new UpdateCheckResult();
-            result.State = UpdateState.Failed;
+            result.State = UpdateState.UpToDate;
             result.Failure = failure;
             result.Current = CurrentVersion();
             result.CheckedAt = DateTime.Now;
@@ -740,6 +730,7 @@ namespace WtSkin
             UpdateCache cache = previous == null ? new UpdateCache() : previous;
             cache.LastCheck = result.CheckedAt;
             cache.LastState = "failed";
+            cache.LatestVersion = cache.PublishedAt = cache.ReleaseTitle = "";
             cache.LastFailure = FailureKey(failure);
             cache.LastError = result.ErrorDetail;
             WriteCache(cache);

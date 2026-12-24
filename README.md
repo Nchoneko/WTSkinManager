@@ -6,7 +6,10 @@
 [![Latest Release](https://img.shields.io/github/v/release/Nchoneko/WTSkinManager)](https://github.com/Nchoneko/WTSkinManager/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2B-0078D6.svg)](#运行要求)
 
-> 当前版本 **v3.9.33**（程序内版本 `3.9.33.0`）。
+> 当前版本 **v3.9.36**（程序内版本 `3.9.36.0`）。
+
+> 3.9.36 是三段式过渡版，下一版起统一用 0.x.x.x 四段数字。历史版本 A.B.C 迁移为 0.A.B.C。
+> 每版都应新建正式 GitHub Release，使用新 tag 和更晚的 UTC 发布日期。客户端按 published_at 检查更新，仅替换旧附件不会触发更新。
 >
 > 使用前请阅读 [用户协议](USER_AGREEMENT.md)；首次启动会要求同意协议。
 
@@ -92,7 +95,10 @@ A small Windows tool for *War Thunder* third-party custom skins: drag skin packa
 [![Latest Release](https://img.shields.io/github/v/release/Nchoneko/WTSkinManager)](https://github.com/Nchoneko/WTSkinManager/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2B-0078D6.svg)](#requirements)
 
-> Current version **v3.9.33** (internal version `3.9.33.0`).
+> Current version **v3.9.36** (internal version `3.9.36.0`).
+
+> 3.9.36 is the transition release. Future versions use four numeric groups in the form 0.x.x.x. Historical A.B.C versions become 0.A.B.C.
+> Publish each version as a new stable GitHub Release with a new tag and a later UTC publication date. Replacing assets on an old release does not trigger an update.
 >
 > Please read the [User Agreement](USER_AGREEMENT.md); you must accept it on first launch.
 

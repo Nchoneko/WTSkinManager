@@ -27,6 +27,10 @@ namespace WtSkin
         public string Folder;
         /// <summary>第二级目录名：涂装文件夹名，由导入确认框填写/校验。</summary>
         public string SkinName = "";
+        /// <summary>首次推导出的默认涂装文件夹名（用于「使用原文件夹名」还原）。</summary>
+        public string DefaultSkinName = "";
+        /// <summary>该条目独立的同名冲突处理方式，由确认框逐行选择。</summary>
+        public SkinConflictPolicy Policy = SkinConflictPolicy.Rename;
 
         /// <summary>实际写入的涂装子目录（未做安全校验，仅用于显示与已知合法值拼接）。</summary>
         public string TargetDir
@@ -48,14 +52,33 @@ namespace WtSkin
         public List<DetectedUnit> Missing = new List<DetectedUnit>();
         public List<string> Warnings = new List<string>();
         public long TotalBytes;
-        /// <summary>同名涂装文件夹冲突处理方式，由导入确认框选择。</summary>
-        public SkinConflictPolicy Conflict = SkinConflictPolicy.Rename;
+    }
+
+    internal enum ImportOutcomeKind
+    {
+        Imported = 0,
+        Overwritten = 1,
+        Skipped = 2,
+        Failed = 3
+    }
+
+    /// <summary>单个待导入条目的结果，用于逐条展示。</summary>
+    internal class ImportOutcome
+    {
+        public ImportOutcomeKind Kind;
+        public string Title = "";
+        public string TemplateName = "";
+        public string FolderName = "";
+        public string Message = "";
     }
 
     internal class ImportResult
     {
         public List<string> Done = new List<string>();
+        public List<string> Overwritten = new List<string>();
+        public List<string> Skipped = new List<string>();
         public List<string> Failed = new List<string>();
+        public List<ImportOutcome> Outcomes = new List<ImportOutcome>();
         /// <summary>真正导入成功的目标（用于写导入记录）。</summary>
         public List<ImportTarget> DoneTargets = new List<ImportTarget>();
         public int Folders;
@@ -68,35 +91,37 @@ namespace WtSkin
     /// </summary>
     internal static class Importer
     {
-        /// <summary>
-        /// 只认“专属”文件夹：template_&lt;载具ID&gt;，或只包含这一个载具 .blk 的文件夹。
-        /// 一个文件夹里有多个型号的 .blk 时，不会把它算到每个型号头上（否则所有行都串成同一个名字）。
-        /// </summary>
-        public static string FindExistingFolder(string userSkins, string unitId)
+        // 只读取一级目录，保留原先同名目录按枚举顺序取第一个的规则。
+        internal static Dictionary<string, string> IndexFolders(string root)
         {
-            if (string.IsNullOrEmpty(unitId) || !Directory.Exists(userSkins))
+            var index = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (!Directory.Exists(root)) return index;
+            string[] paths;
+            try { paths = Directory.GetDirectories(root); }
+            catch (IOException) { return index; }
+            catch (UnauthorizedAccessException) { return index; }
+            foreach (string path in paths)
             {
-                return null;
-            }
-            string[] dirs;
-            try
-            {
-                dirs = Directory.GetDirectories(userSkins);
-            }
-            catch
-            {
-                return null;
-            }
-            for (int i = 0; i < dirs.Length; i++)
-            {
-                string name = Path.GetFileName(dirs[i]);
-                if (string.Equals(name, "template_" + unitId, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(name, unitId, StringComparison.OrdinalIgnoreCase))
+                string key = Path.GetFileName(path);
+                if (!index.ContainsKey(key)) index.Add(key, path);
+                if (key.StartsWith("template_", StringComparison.OrdinalIgnoreCase))
                 {
-                    return dirs[i];
+                    string id = key.Substring(9);
+                    if (!index.ContainsKey(id)) index.Add(id, path);
                 }
             }
-            return null;
+            return index;
+        }
+
+        internal static string LookupFolder(Dictionary<string, string> index, string unitId)
+        {
+            string dir;
+            return !string.IsNullOrEmpty(unitId) && index.TryGetValue(unitId, out dir) ? dir : null;
+        }
+
+        public static string FindExistingFolder(string userSkins, string unitId)
+        {
+            return LookupFolder(IndexFolders(userSkins), unitId);
         }
 
         private static int CountBlks(string dir)
@@ -134,8 +159,8 @@ namespace WtSkin
         {
             ImportPlan plan = new ImportPlan();
             string skins = Config.UserSkinsDir;
+            var folders = IndexFolders(skins);
             HashSet<string> warnings = new HashSet<string>(StringComparer.Ordinal);
-            Dictionary<string, string> takenUnits = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, string> missingSeen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             int templateCount = 0;
             int legacyCount = 0;
@@ -157,15 +182,7 @@ namespace WtSkin
                 for (int u = 0; u < units.Count; u++)
                 {
                     DetectedUnit unit = units[u];
-                    string owner;
-                    if (takenUnits.TryGetValue(unit.UnitId, out owner))
-                    {
-                        warn("「" + unit.Title + "」同时出现在 " + owner + " 和 " + package.Name + "，只导入前者。");
-                        continue;
-                    }
-                    takenUnits[unit.UnitId] = package.Name;
-
-                    string folder = FindExistingFolder(skins, unit.UnitId);
+                    string folder = LookupFolder(folders, unit.UnitId);
                     if (folder == null)
                     {
                         if (!missingSeen.ContainsKey(unit.UnitId))
@@ -182,6 +199,7 @@ namespace WtSkin
                     // 第一级仍是游戏生成/已有的载具模板文件夹，实际涂装写到它下面的子文件夹。
                     target.Folder = folder;
                     target.SkinName = package.TopFolderName != null ? package.TopFolderName : "";
+                    target.DefaultSkinName = target.SkinName;
                     plan.Targets.Add(target);
 
                     if (Path.GetFileName(folder).StartsWith(TemplateFolders.Prefix, StringComparison.OrdinalIgnoreCase))
@@ -229,12 +247,11 @@ namespace WtSkin
             for (int i = 0; i < plan.Targets.Count; i++)
             {
                 ImportTarget target = plan.Targets[i];
-                if (target.Package != null)
-                {
-                    total += target.Package.TotalBytes;
-                }
                 string dir;
-                if (Config.Backup && plan.Conflict == SkinConflictPolicy.Overwrite &&
+                if (target.Policy == SkinConflictPolicy.Skip && TryTargetDir(target, out dir) &&
+                    (Directory.Exists(dir) || File.Exists(dir))) continue;
+                if (target.Package != null) total += target.Package.TotalBytes;
+                if (Config.Backup && target.Policy == SkinConflictPolicy.Overwrite &&
                     TryTargetDir(target, out dir) && Directory.Exists(dir))
                 {
                     total += Util.DirectorySize(dir);
@@ -256,6 +273,18 @@ namespace WtSkin
             }
         }
 
+        private static void AddOutcome(ImportResult result, ImportOutcomeKind kind, string title,
+                                        string templateFolder, string skinName, string message)
+        {
+            ImportOutcome outcome = new ImportOutcome();
+            outcome.Kind = kind;
+            outcome.Title = title ?? "";
+            outcome.TemplateName = string.IsNullOrEmpty(templateFolder) ? "" : Path.GetFileName(templateFolder);
+            outcome.FolderName = skinName ?? "";
+            outcome.Message = message ?? "";
+            result.Outcomes.Add(outcome);
+        }
+
         public static ImportResult Execute(ImportPlan plan, Action<long, long, string> progress, Func<bool> cancelled)
         {
             ImportResult result = new ImportResult();
@@ -275,7 +304,9 @@ namespace WtSkin
                     DriveInfo drive = new DriveInfo(rootPath);
                     if (drive.AvailableFreeSpace < total + total / 5)
                     {
-                        result.Failed.Add("磁盘剩余空间不足，未开始写入（需要约 " + Util.HumanSize(total + total / 5) + "）");
+                        string diskError = Lang.T("磁盘剩余空间不足，未开始写入（需要约 ", "Not enough free disk space; nothing written (need about ") + Util.HumanSize(total + total / 5) + Lang.T("）", ")");
+                        result.Failed.Add(diskError);
+                        AddOutcome(result, ImportOutcomeKind.Failed, "", "", "", diskError);
                         return result;
                     }
                 }
@@ -301,16 +332,29 @@ namespace WtSkin
                 bool modified = false;
                 try
                 {
-                    // 1. 校验涂装名并算第二级目录；同名冲突按确认框里选择的方式处理。
+                    // 1. 校验涂装名并算第二级目录；同名冲突按该行独立选择的 policy 处理。
                     string resolveError;
-                    skinDir = ResolveTargetDir(target, plan.Conflict, out resolveError);
+                    bool skipped = false;
+                    skinDir = ResolveTargetDir(target, target.Policy, out resolveError, out skipped);
                     if (skinDir == null)
                     {
-                        result.Failed.Add(title + "：" + resolveError);
+                        if (skipped)
+                        {
+                            result.Skipped.Add(title + ": " + resolveError);
+                            AddOutcome(result, ImportOutcomeKind.Skipped, title, target.Folder, target.SkinName, resolveError);
+                        }
+                        else
+                        {
+                            result.Failed.Add(title + ": " + resolveError);
+                            AddOutcome(result, ImportOutcomeKind.Failed, title, target.Folder, target.SkinName, resolveError);
+                        }
                         continue;
                     }
                     if (!processed.Add(skinDir))
                     {
+                        string dupError = Lang.T("同一载具下目标文件夹重复，已跳过", "Duplicate target folder for this vehicle; skipped");
+                        result.Failed.Add(title + ": " + dupError);
+                        AddOutcome(result, ImportOutcomeKind.Failed, title, target.Folder, target.SkinName, dupError);
                         continue;
                     }
 
@@ -329,7 +373,9 @@ namespace WtSkin
                             backupPath = BackupSkinFile(skinDir, target.Folder, target.SkinName);
                             if (backupPath == null)
                             {
-                                result.Failed.Add(title + "：同名位置是个文件，备份失败，未做任何改动");
+                                string fileBackupError = Lang.T("同名位置是个文件，备份失败，未做任何改动", "Same-name path is a file; backup failed; no changes made");
+                                result.Failed.Add(title + ": " + fileBackupError);
+                                AddOutcome(result, ImportOutcomeKind.Failed, title, target.Folder, target.SkinName, fileBackupError);
                                 continue;
                             }
                             modified = true;
@@ -341,7 +387,9 @@ namespace WtSkin
                             backupPath = BackupSkinCopy(skinDir, target.Folder, target.SkinName, ref done, total, progress);
                             if (backupPath == null)
                             {
-                                result.Failed.Add(title + "：备份旧涂装失败，未做任何改动");
+                                string dirBackupError = Lang.T("备份旧涂装失败，未做任何改动", "Failed to back up old skin; no changes made");
+                                result.Failed.Add(title + ": " + dirBackupError);
+                                AddOutcome(result, ImportOutcomeKind.Failed, title, target.Folder, target.SkinName, dirBackupError);
                                 continue;
                             }
                         }
@@ -356,21 +404,44 @@ namespace WtSkin
                     if (!completed)
                     {
                         string cancelNote = RollbackSkin(skinDir, backupPath, existedBefore, modified, ref done, total, progress);
-                        result.Failed.Add(title + "：已取消（" + cancelNote + "）");
+                        string cancelError = Lang.T("已取消（", "Cancelled (") + cancelNote + Lang.T("）", ")");
+                        result.Failed.Add(title + ": " + cancelError);
+                        AddOutcome(result, ImportOutcomeKind.Failed, title, target.Folder, target.SkinName, cancelError);
                         continue;
                     }
 
                     // 5. 清掉这个涂装子目录里不属于本套涂装的残留（.blk 保留）。
                     RemoveExtras(skinDir, expected);
 
-                    result.Done.Add(title + " → " + Path.GetFileName(target.Folder) + "\\" + target.SkinName);
+                    string folderName = Path.GetFileName(target.Folder) + "\\" + target.SkinName;
+                    string doneText = title + " → " + folderName;
+                    result.Done.Add(doneText);
                     result.DoneTargets.Add(target);
+                    if (existedBefore)
+                    {
+                        result.Overwritten.Add(doneText);
+                    }
+                    AddOutcome(result, existedBefore ? ImportOutcomeKind.Overwritten : ImportOutcomeKind.Imported,
+                               title, target.Folder, target.SkinName,
+                               existedBefore && backupPath != null ? Lang.T("旧涂装已备份", "Old skin backed up") : "");
                 }
                 catch (Exception ex)
                 {
                     string note = RollbackSkin(skinDir, backupPath, existedBefore, modified, ref done, total, progress);
-                    result.Failed.Add(title + "：" + ex.Message + "（" + note + "）");
+                    string catchError = ex.Message + " (" + note + ")";
+                    result.Failed.Add(title + ": " + catchError);
+                    AddOutcome(result, ImportOutcomeKind.Failed, title, target.Folder, target.SkinName, catchError);
                 }
+            }
+
+            // 未识别到载具目录的条目：不写任何东西，但在结果里逐条标出。
+            for (int i = 0; i < plan.Missing.Count; i++)
+            {
+                DetectedUnit missing = plan.Missing[i];
+                string title = missing != null ? missing.Title : "";
+                string note = Lang.T("未识别到载具目录，未导入", "Vehicle folder not found; not imported");
+                result.Skipped.Add(title + ": " + note);
+                AddOutcome(result, ImportOutcomeKind.Skipped, title, "", "", note);
             }
 
             TrimBackups();
@@ -382,21 +453,22 @@ namespace WtSkin
         /// 把目标解析成实际写入的第二级涂装目录；遇到同名时按 policy 处理：
         /// 改名 → 换成不冲突的名字（会更新 target.SkinName），覆盖 → 原样返回，跳过 → 返回 null 并给出原因。
         /// </summary>
-        private static string ResolveTargetDir(ImportTarget target, SkinConflictPolicy policy, out string error)
+        private static string ResolveTargetDir(ImportTarget target, SkinConflictPolicy policy, out string error, out bool skipped)
         {
             error = "";
+            skipped = false;
             for (int attempt = 0; attempt < 4; attempt++)
             {
                 string nameError = SkinNameRules.Validate(target.SkinName);
                 if (nameError.Length > 0)
                 {
-                    error = "涂装文件夹名无效：" + nameError;
+                    error = Lang.T("涂装文件夹名无效：", "Invalid skin folder name: ") + nameError;
                     return null;
                 }
                 string dir;
                 if (!TryTargetDir(target, out dir))
                 {
-                    error = "涂装文件夹名不安全（不允许 ..、绝对路径或跳出模板文件夹）";
+                    error = Lang.T("涂装文件夹名不安全（不允许 ..、绝对路径或跳出模板文件夹）", "Unsafe folder name (no .., absolute path, or leaving the template folder)");
                     return null;
                 }
                 bool exists = Directory.Exists(dir) || File.Exists(dir);
@@ -406,7 +478,8 @@ namespace WtSkin
                 }
                 if (policy == SkinConflictPolicy.Skip)
                 {
-                    error = "已跳过（同名涂装文件夹已存在，未做任何改动）";
+                    error = Lang.T("同名涂装文件夹已存在，未做任何改动", "Same-name skin folder exists; no changes made");
+                    skipped = true;
                     return null;
                 }
                 if (policy == SkinConflictPolicy.Overwrite)
@@ -416,7 +489,7 @@ namespace WtSkin
                 string unique = UniqueSkinName(target.Folder, target.SkinName, null);
                 if (string.Equals(unique, target.SkinName, StringComparison.Ordinal))
                 {
-                    error = "无法生成不冲突的涂装文件夹名";
+                    error = Lang.T("无法生成不冲突的涂装文件夹名", "Could not generate a non-conflicting skin folder name");
                     return null;
                 }
                 target.SkinName = unique;

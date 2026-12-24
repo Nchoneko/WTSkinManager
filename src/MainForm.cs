@@ -20,6 +20,13 @@ namespace WtSkin
         public event EventHandler RemoveClicked;
 
         private readonly Tween _hoverT;
+        private readonly Tween _selection;
+
+        public void SetSelected(bool value)
+        {
+            Selected = value;
+            _selection.To(value ? 1 : 0, 140);
+        }
         private bool _closeHover;
         private bool _down;
 
@@ -33,6 +40,7 @@ namespace WtSkin
             BackColor = Ui.Page;
             TabStop = true;
             _hoverT = new Tween(this, 0f);
+            _selection = new Tween(this, 0f);
         }
 
         private Rectangle CloseRect()
@@ -47,7 +55,7 @@ namespace WtSkin
             Ui.Smooth(g);
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             float t = _hoverT.Value;
-            Color baseFill = Selected ? Ui.CardSel : Ui.CardBg;
+            Color baseFill = Ui.Mix(Ui.CardBg, Ui.CardSel, _selection.Value);
             Color fill = Ui.Mix(baseFill, Selected ? Ui.PanelActive : Ui.PanelHover, t);
             if (_down)
             {
@@ -239,6 +247,7 @@ namespace WtSkin
             if (disposing)
             {
                 _hoverT.Dispose();
+                _selection.Dispose();
             }
             base.Dispose(disposing);
         }
@@ -255,14 +264,13 @@ namespace WtSkin
         private DropZone _drop;
         private FlowLayoutPanel _listPanel;
         private Panel _detail;
-        private Panel _vehPanel;
+        private BufferedPanel _vehPanel;
         private ScrollCover _scrollCover;
         private PageTabs _tabs;
         private Panel _managerHost;
         private ManagerForm _manager;
+        private VoicePage _voice;
         private int _page;
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern bool SystemParametersInfo(uint action, uint param, ref bool value, uint winIni);
         private DetailCard _detailCard;
         private string _detailNameText = "";
         private string _detailMetaText = "";
@@ -273,18 +281,16 @@ namespace WtSkin
         private bool _detailRefreshVisible;
         private bool _detailManualVisible;
         private bool _detailGuide = true;
-        private float _guideT = 1f;
-        private float _guideFrom;
-        private bool _guideAnimating;
-        private Timer _guideTimer;
-        private DateTime _guideStart;
+        private Tween _detailTransition;
+        private FlatButton _clearPackages;
+        private System.ComponentModel.BackgroundWorker _analysis;
+        private bool _cancelAnalysis;
         private FlatButton _manualButton;
         private FlatButton _refreshButton;
         private Label _status;
         private FlatButton _importButton;
         private Bitmap _logo;
 
-        private bool _dragging;
         private Rectangle _versionRect;
         private Rectangle _githubRect;
         private Bitmap _githubMark;
@@ -295,8 +301,8 @@ namespace WtSkin
         private FlatButton _settingsButton;
         private PathChip _pathChip;
         private BuildInfoTip _buildTip;
-        private Point _dragOffset;
         private int _winHover = -1;
+        private readonly Tween[] _buttonGlow = new Tween[3];
         private Rectangle _normalBounds;
         private bool _maximizedByUser;
         private Control _edgeLeft;
@@ -307,15 +313,9 @@ namespace WtSkin
         private Control _cornerTR;
         private Control _cornerBL;
         private Control _cornerBR;
-        private Panel _animLayer;
-        private Bitmap _animBitmap;
-        private Control _animShown;
-        private Timer _animTimer;
-        private double _animAlpha;
-        private int _animOffset;
         private bool _openManagerPage;
         private UpdateBanner _updateBanner;
-        private SemVer _bannerVersion;
+        private string _bannerPublishedAt;
         private bool _startupCheckStarted;
 
         public MainForm(string[] initialPaths)
@@ -353,19 +353,18 @@ namespace WtSkin
             BuildPages();
             BuildUpdateBanner();
             BuildResizeEdges();
-            BuildAnimationLayer();
+            _detailTransition = new Tween(_detail, 1f);
 
             DragEnter += OnDragEnter;
             DragOver += OnDragEnter;
             DragLeave += delegate { _drop.Hot = false; };
             DragDrop += OnDragDrop;
-            Resize += delegate { LayoutChrome(); };
+            RefreshPathChip();
             Shown += delegate
             {
                 LayoutChrome();
                 Native.ThemeScrollbars(this);
                 // 主窗口不做透明度淡入：Opacity 会引入 WS_EX_LAYERED，无边框拖动会产生拖影。
-                // 页面切换的滑入动画不受影响。
                 BeginInvoke((MethodInvoker)delegate
                 {
                     Native.BringToFrontOnce(this);
@@ -427,33 +426,10 @@ namespace WtSkin
             }
         }
 
-        private bool _layoutScheduled;
-
-        /// <summary>把布局推迟到消息队列空闲：缩放/最大化时先让窗口尺寸定稿，再按最终 ClientSize 重排。</summary>
-        private void ScheduleLayout()
-        {
-            if (_layoutScheduled)
-            {
-                return;
-            }
-            _layoutScheduled = true;
-            BeginInvoke((MethodInvoker)delegate
-            {
-                _layoutScheduled = false;
-                LayoutChrome();
-                Invalidate(true);
-            });
-        }
-
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            if (WindowState == FormWindowState.Minimized)
-            {
-                return;
-            }
-            LayoutChrome();
-            Invalidate(true);
+            if (WindowState != FormWindowState.Minimized) LayoutChrome();
         }
 
         private bool _wasMinimized;
@@ -461,125 +437,23 @@ namespace WtSkin
         protected override void WndProc(ref Message m)
         {
             base.WndProc(ref m);
-            // 尺寸/状态变化统一走同一条同步链：先记日志，再重排并整窗重绘。
-            // 最小化恢复不一定会触发常规 Resize，因此 WM_SIZE / WM_ACTIVATE 都要补一次。
-            if (m.Msg == 0x0005) // WM_SIZE
+            if (m.Msg == 0x001A) Ui.RefreshMotion(); // WM_SETTINGCHANGE
+            if (m.Msg != 0x0005 || !IsHandleCreated || IsDisposed) return;
+            LogLayout("WM_SIZE");
+            if (WindowState == FormWindowState.Minimized)
             {
-                LogLayout("WM_SIZE");
-                if (WindowState == FormWindowState.Minimized)
+                _wasMinimized = true;
+            }
+            else if (_wasMinimized)
+            {
+                _wasMinimized = false;
+                BeginInvoke((MethodInvoker)delegate
                 {
-                    _wasMinimized = true;
-                }
-                else
-                {
-                    if (_wasMinimized)
-                    {
-                        _wasMinimized = false;
-                        ResetComposition();
-                    }
-                    ScheduleLayout();
-                }
-            }
-            else if (m.Msg == 0x0047) // WM_WINDOWPOSCHANGED
-            {
-                LogLayout("WM_WINDOWPOSCHANGED");
-            }
-            else if (m.Msg == 0x0006) // WM_ACTIVATE
-            {
-                int active = m.WParam.ToInt32() & 0xFFFF;
-                if (active != 0)
-                {
-                    LogLayout("WM_ACTIVATE");
-                    BeginInvoke((MethodInvoker)delegate
-                    {
-                        // 自定义最大化没有走 WindowState，最小化恢复后窗口可能回到普通尺寸，
-                        // 但 _maximizedByUser 仍为 true；这里把两者重新对齐。
-                        if (_maximizedByUser)
-                        {
-                            Rectangle area = Screen.FromHandle(Handle).WorkingArea;
-                            if (Bounds != area)
-                            {
-                                Bounds = area;
-                                LogLayout("REAPPLY_MAXIMIZED");
-                            }
-                        }
-                        ScheduleLayout();
-                    });
-                }
-            }
-        }
-
-        /// <summary>最小化恢复后重建 WS_EX_COMPOSITED 合成表面，避免窗口尺寸已变、画面仍停留在旧尺寸。</summary>
-        /// <summary>移除整窗合成；返回之前是否处于合成状态。</summary>
-        private bool RemoveComposited()
-        {
-            try
-            {
-                int ex = Native.GetWindowLong(Handle, -20);
-                if ((ex & 0x02000000) == 0)
-                {
-                    return false;
-                }
-                Native.SetWindowLong(Handle, -20, ex & ~0x02000000);
-                Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0,
-                                    0x0001 | 0x0002 | 0x0004 | 0x0020 | 0x0010);
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private void AddComposited()
-        {
-            try
-            {
-                int ex = Native.GetWindowLong(Handle, -20);
-                Native.SetWindowLong(Handle, -20, ex | 0x02000000);
-                Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0,
-                                    0x0001 | 0x0002 | 0x0004 | 0x0020 | 0x0010);
-                Invalidate(true);
-            }
-            catch
-            {
-            }
-        }
-
-        private bool _resettingComposition;
-
-        private void ResetComposition()
-        {
-            if (!IsHandleCreated || _resettingComposition)
-            {
-                return;
-            }
-            _resettingComposition = true;
-            try
-            {
-                ResetCompositionCore();
-            }
-            finally
-            {
-                _resettingComposition = false;
-            }
-        }
-
-        private void ResetCompositionCore()
-        {
-            try
-            {
-                int ex = Native.GetWindowLong(Handle, -20);
-                Native.SetWindowLong(Handle, -20, ex & ~0x02000000);
-                Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0,
-                                    0x0001 | 0x0002 | 0x0004 | 0x0020 | 0x0010); // NOSIZE|NOMOVE|NOZORDER|FRAMECHANGED|NOACTIVATE
-                Native.SetWindowLong(Handle, -20, ex);
-                Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0,
-                                    0x0001 | 0x0002 | 0x0004 | 0x0020 | 0x0010);
-                LogLayout("RESET_COMPOSITED");
-            }
-            catch
-            {
+                    if (IsDisposed || !IsHandleCreated || WindowState == FormWindowState.Minimized) return;
+                    if (_maximizedByUser) Bounds = Native.GetMonitorWorkArea(Handle);
+                    LayoutChrome();
+                    Invalidate(true);
+                });
             }
         }
 
@@ -628,150 +502,27 @@ namespace WtSkin
 
         private void BuildResizeEdges()
         {
-            _edgeLeft = MakeEdge(Cursors.SizeWE);
-            _edgeRight = MakeEdge(Cursors.SizeWE);
-            _edgeTop = MakeEdge(Cursors.SizeNS);
-            _edgeBottom = MakeEdge(Cursors.SizeNS);
-            _cornerTL = MakeCorner(Cursors.SizeNWSE);
-            _cornerTR = MakeCorner(Cursors.SizeNESW);
-            _cornerBL = MakeCorner(Cursors.SizeNESW);
-            _cornerBR = MakeCorner(Cursors.SizeNWSE);
-            _edgeLeft.MouseDown += delegate(object sender, MouseEventArgs e) { BeginEdgeDrag((Control)sender, e, 0); };
-            _edgeRight.MouseDown += delegate(object sender, MouseEventArgs e) { BeginEdgeDrag((Control)sender, e, 1); };
-            _edgeTop.MouseDown += delegate(object sender, MouseEventArgs e) { BeginEdgeDrag((Control)sender, e, 2); };
-            _edgeBottom.MouseDown += delegate(object sender, MouseEventArgs e) { BeginEdgeDrag((Control)sender, e, 3); };
-            _cornerTL.MouseDown += delegate(object sender, MouseEventArgs e) { BeginEdgeDrag((Control)sender, e, 4); };
-            _cornerTR.MouseDown += delegate(object sender, MouseEventArgs e) { BeginEdgeDrag((Control)sender, e, 5); };
-            _cornerBL.MouseDown += delegate(object sender, MouseEventArgs e) { BeginEdgeDrag((Control)sender, e, 6); };
-            _cornerBR.MouseDown += delegate(object sender, MouseEventArgs e) { BeginEdgeDrag((Control)sender, e, 7); };
+            _edgeLeft = MakeEdge(Cursors.SizeWE, 1);
+            _edgeRight = MakeEdge(Cursors.SizeWE, 2);
+            _edgeTop = MakeEdge(Cursors.SizeNS, 3);
+            _edgeBottom = MakeEdge(Cursors.SizeNS, 6);
+            _cornerTL = MakeEdge(Cursors.SizeNWSE, 4);
+            _cornerTR = MakeEdge(Cursors.SizeNESW, 5);
+            _cornerBL = MakeEdge(Cursors.SizeNESW, 7);
+            _cornerBR = MakeEdge(Cursors.SizeNWSE, 8);
         }
 
-        private Control MakeEdge(Cursor cursor)
+        private Control MakeEdge(Cursor cursor, int edge)
         {
-            Panel panel = new Panel();
-            panel.BackColor = Ui.Bg;
-            panel.Cursor = cursor;
+            Panel panel = new Panel { BackColor = Ui.Bg, Cursor = cursor };
             Controls.Add(panel);
             panel.BringToFront();
-            panel.MouseMove += delegate(object sender, MouseEventArgs e)
+            panel.MouseDown += delegate(object sender, MouseEventArgs e)
             {
-                if (e.Button == MouseButtons.Left && _edgeMode >= 0)
-                {
-                    UpdateEdgeDrag();
-                }
-            };
-            panel.MouseUp += delegate(object sender, MouseEventArgs e)
-            {
-                _edgeMode = -1;
-                panel.Capture = false;
-                RemoveComposited();
-                ScheduleLayout();
+                if (e.Button == MouseButtons.Left && !_maximizedByUser && WindowState == FormWindowState.Normal)
+                    Native.DragWindow(this, panel, edge);
             };
             return panel;
-        }
-
-        private Control MakeCorner(Cursor cursor)
-        {
-            Panel panel = new Panel();
-            panel.BackColor = Ui.Bg;
-            panel.Cursor = cursor;
-            Controls.Add(panel);
-            panel.BringToFront();
-            panel.MouseMove += delegate(object sender, MouseEventArgs e)
-            {
-                if (e.Button == MouseButtons.Left && _edgeMode >= 0)
-                {
-                    UpdateEdgeDrag();
-                }
-            };
-            panel.MouseUp += delegate(object sender, MouseEventArgs e)
-            {
-                _edgeMode = -1;
-                panel.Capture = false;
-                RemoveComposited();
-                ScheduleLayout();
-            };
-            return panel;
-        }
-
-        private int _edgeMode = -1;
-        private Rectangle _edgeStartBounds;
-        private Point _edgeStartMouse;
-
-        private void BeginEdgeDrag(Control source, MouseEventArgs e, int mode)
-        {
-            if (WindowState == FormWindowState.Maximized || _maximizedByUser)
-            {
-                return;
-            }
-            _edgeMode = mode;
-            // 只在拖拽缩放期间启用整窗合成：平时关闭，避免最大化/恢复时合成表面停在旧尺寸。
-            AddComposited();
-            _edgeStartBounds = Bounds;
-            _edgeStartMouse = Cursor.Position;
-            if (source != null)
-            {
-                source.Capture = true;
-            }
-        }
-
-        private void UpdateEdgeDrag()
-        {
-            Point now = Cursor.Position;
-            int dx = now.X - _edgeStartMouse.X;
-            int dy = now.Y - _edgeStartMouse.Y;
-            Rectangle b = _edgeStartBounds;
-            int minW = MinimumSize.Width;
-            int minH = MinimumSize.Height;
-            if (_edgeMode == 0)
-            {
-                int w = Math.Max(minW, b.Width - dx);
-                b.X = b.Right - w;
-                b.Width = w;
-            }
-            else if (_edgeMode == 1)
-            {
-                b.Width = Math.Max(minW, b.Width + dx);
-            }
-            else if (_edgeMode == 2)
-            {
-                int h = Math.Max(minH, b.Height - dy);
-                b.Y = b.Bottom - h;
-                b.Height = h;
-            }
-            else if (_edgeMode == 3)
-            {
-                b.Height = Math.Max(minH, b.Height + dy);
-            }
-            else if (_edgeMode == 4) // 左上
-            {
-                int w = Math.Max(minW, b.Width - dx);
-                int h = Math.Max(minH, b.Height - dy);
-                b.X = b.Right - w;
-                b.Y = b.Bottom - h;
-                b.Width = w;
-                b.Height = h;
-            }
-            else if (_edgeMode == 5) // 右上
-            {
-                b.Width = Math.Max(minW, b.Width + dx);
-                int h = Math.Max(minH, b.Height - dy);
-                b.Y = b.Bottom - h;
-                b.Height = h;
-            }
-            else if (_edgeMode == 6) // 左下
-            {
-                int w = Math.Max(minW, b.Width - dx);
-                b.X = b.Right - w;
-                b.Width = w;
-                b.Height = Math.Max(minH, b.Height + dy);
-            }
-            else if (_edgeMode == 7) // 右下
-            {
-                b.Width = Math.Max(minW, b.Width + dx);
-                b.Height = Math.Max(minH, b.Height + dy);
-            }
-            Bounds = b;
         }
 
         private void LayoutResizeEdges()
@@ -790,10 +541,6 @@ namespace WtSkin
             _edgeRight.SetBounds(ClientSize.Width - w, 0, w, ClientSize.Height);
             _edgeTop.SetBounds(0, 0, ClientSize.Width, w);
             _edgeBottom.SetBounds(0, ClientSize.Height - w, ClientSize.Width, w);
-            _edgeLeft.BringToFront();
-            _edgeRight.BringToFront();
-            _edgeTop.BringToFront();
-            _edgeBottom.BringToFront();
             int c = Ui.S(16);
             _cornerTL.Visible = show;
             _cornerTR.Visible = show;
@@ -803,119 +550,17 @@ namespace WtSkin
             _cornerTR.SetBounds(ClientSize.Width - c, 0, c, c);
             _cornerBL.SetBounds(0, ClientSize.Height - c, c, c);
             _cornerBR.SetBounds(ClientSize.Width - c, ClientSize.Height - c, c, c);
-            _cornerTL.BringToFront();
-            _cornerTR.BringToFront();
-            _cornerBL.BringToFront();
-            _cornerBR.BringToFront();
         }
 
-        private void BuildAnimationLayer()
+        protected override void Dispose(bool disposing)
         {
-            _animLayer = new Panel();
-            _animLayer.BackColor = Ui.Bg;
-            _animLayer.Visible = false;
-            _animLayer.Paint += PaintAnimationLayer;
-            Controls.Add(_animLayer);
-        }
-
-        private void PaintAnimationLayer(object sender, PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            Ui.Smooth(g);
-            using (SolidBrush brush = new SolidBrush(Ui.Bg))
-            {
-                g.FillRectangle(brush, _animLayer.ClientRectangle);
-            }
-            if (_animBitmap == null)
-            {
-                return;
-            }
-            System.Drawing.Imaging.ColorMatrix matrix = new System.Drawing.Imaging.ColorMatrix();
-            matrix.Matrix33 = (float)Math.Max(0, Math.Min(1, _animAlpha));
-            using (System.Drawing.Imaging.ImageAttributes attributes = new System.Drawing.Imaging.ImageAttributes())
-            {
-                attributes.SetColorMatrix(matrix);
-                g.DrawImage(_animBitmap, new Rectangle(_animOffset, 0, _animBitmap.Width, _animBitmap.Height),
-                            0, 0, _animBitmap.Width, _animBitmap.Height, GraphicsUnit.Pixel, attributes);
-            }
-        }
-
-        private void StopPageAnimation(bool showContent)
-        {
-            if (_animTimer != null)
-            {
-                _animTimer.Stop();
-                _animTimer.Dispose();
-                _animTimer = null;
-            }
-            if (_animLayer != null)
-            {
-                _animLayer.Visible = false;
-            }
-            if (_animBitmap != null)
-            {
-                _animBitmap.Dispose();
-                _animBitmap = null;
-            }
-            if (showContent && _animShown != null && !_animShown.IsDisposed)
-            {
-                _animShown.Visible = true;
-            }
-            _animShown = null;
-        }
-
-        private void StartPageAnimation(Control show)
-        {
-            StopPageAnimation(true);
-            _animShown = show;
-            try
-            {
-                Bitmap bmp = new Bitmap(Math.Max(1, show.Width), Math.Max(1, show.Height));
-                show.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
-                _animBitmap = bmp;
-            }
-            catch
-            {
-                _animBitmap = null;
-            }
-            if (_animBitmap == null)
-            {
-                return;
-            }
-            show.Visible = false;
-            _animLayer.Bounds = show.Bounds;
-            _animLayer.Visible = true;
-            _animLayer.BringToFront();
-            _animAlpha = 0;
-            _animOffset = Ui.S(18);
-            _animLayer.Invalidate();
-            _animTimer = new Timer();
-            _animTimer.Interval = 16;
-            DateTime start = DateTime.UtcNow;
-            _animTimer.Tick += delegate
-            {
-                if (show.IsDisposed)
-                {
-                    StopPageAnimation(false);
-                    return;
-                }
-                double t = (DateTime.UtcNow - start).TotalMilliseconds / 200.0;
-                if (t >= 1)
-                {
-                    StopPageAnimation(true);
-                    return;
-                }
-                double eased = 1 - Math.Pow(1 - t, 3);
-                _animAlpha = eased;
-                _animOffset = (int)(Ui.S(18) * (1 - eased));
-                _animLayer.Invalidate();
-            };
-            _animTimer.Start();
+            if (disposing && _analysis != null) _analysis.CancelAsync();
+            if (disposing && _detailTransition != null) _detailTransition.Dispose();
+            base.Dispose(disposing);
         }
 
         private void ToggleMaximize()
         {
-            RemoveComposited();
             if (_maximizedByUser)
             {
                 _maximizedByUser = false;
@@ -939,7 +584,7 @@ namespace WtSkin
 
         private void HeaderMouseDown(object sender, MouseEventArgs e)
         {
-            if (e.Button != MouseButtons.Left || HeaderHitClient(e.Location))
+            if (e.Button != MouseButtons.Left || HeaderHitClient(e.Location) || _githubRect.Contains(e.Location))
             {
                 return;
             }
@@ -952,18 +597,13 @@ namespace WtSkin
             {
                 return;
             }
-            _dragging = true;
-            _dragOffset = e.Location;
-            _header.Capture = true;
+            HideVersionTip();
+            HideDetailCard();
+            Native.DragWindow(this, _header);
         }
 
         private void HeaderMouseMove(object sender, MouseEventArgs e)
         {
-            if (_dragging && e.Button == MouseButtons.Left)
-            {
-                Point screen = PointToScreen(e.Location);
-                Native.MoveWindowNoCopy(this, screen.X - _dragOffset.X, screen.Y - _dragOffset.Y);
-            }
             int hover = -1;
             for (int i = 0; i < 3; i++)
             {
@@ -974,8 +614,7 @@ namespace WtSkin
             }
             if (hover != _winHover)
             {
-                _winHover = hover;
-                _header.Invalidate();
+                SetWindowHover(hover);
             }
             bool ghHover = _githubRect.Width > 0 && _githubRect.Contains(e.Location);
             if (ghHover != _githubHover)
@@ -984,7 +623,7 @@ namespace WtSkin
                 _header.Invalidate();
             }
             _header.Cursor = ghHover ? Cursors.Hand : Cursors.Default;
-            if (!_dragging && _versionRect.Width > 0 && _versionRect.Contains(e.Location))
+            if (_versionRect.Width > 0 && _versionRect.Contains(e.Location))
             {
                 ShowVersionTip();
             }
@@ -1023,12 +662,6 @@ namespace WtSkin
             }
         }
 
-        private void HeaderMouseUp(object sender, MouseEventArgs e)
-        {
-            _dragging = false;
-            _header.Capture = false;
-        }
-
         private void HeaderMouseClick(object sender, MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Left)
@@ -1055,15 +688,6 @@ namespace WtSkin
                 Close();
                 return;
             }
-        }
-
-        private void HeaderMouseDoubleClick(object sender, MouseEventArgs e)
-        {
-            if (HeaderHitClient(e.Location))
-            {
-                return;
-            }
-            ToggleMaximize();
         }
 
         // 顶部/底部的设计栅格（设计像素，统一 8px 基准）
@@ -1137,10 +761,6 @@ namespace WtSkin
             if (_updateBanner != null)
             {
                 _updateBanner.SetBounds(0, headerHeight + tabHeight, ClientSize.Width, bannerHeight);
-                if (bannerHeight > 0)
-                {
-                    _updateBanner.BringToFront();
-                }
             }
             _footer.SetBounds(0, ClientSize.Height - footerHeight, ClientSize.Width, footerHeight);
             int bodyTop = headerHeight + tabHeight + bannerHeight;
@@ -1149,8 +769,8 @@ namespace WtSkin
             if (_managerHost != null)
             {
                 _managerHost.Bounds = _body.Bounds;
+                if (_voice != null) _voice.Bounds = _body.Bounds;
             }
-            RefreshPathChip();
             _header.Invalidate();
             _footer.Invalidate();
             LayoutFooter();
@@ -1173,23 +793,17 @@ namespace WtSkin
         private void BuildHeader()
         {
             _header = new BufferedPanel();
+            for (int i = 0; i < 3; i++) _buttonGlow[i] = new Tween(_header, 0);
             _header.BackColor = Ui.Bg;
             _header.Paint += PaintHeader;
             _header.Cursor = Cursors.Default;
             _header.MouseDown += HeaderMouseDown;
             _header.MouseMove += HeaderMouseMove;
-            _header.MouseUp += HeaderMouseUp;
             _header.MouseClick += HeaderMouseClick;
-            _header.MouseDoubleClick += HeaderMouseDoubleClick;
             _header.MouseLeave += delegate
             {
-                _dragging = false;
                 HideVersionTip();
-                if (_winHover != -1)
-                {
-                    _winHover = -1;
-                    _header.Invalidate();
-                }
+                SetWindowHover(-1);
             };
             Controls.Add(_header);
 
@@ -1236,17 +850,22 @@ namespace WtSkin
             _header.Controls.Add(_pathChip);
         }
 
+        private void SetWindowHover(int index)
+        {
+            if (_winHover == index) return;
+            _winHover = index;
+            for (int i = 0; i < 3; i++) _buttonGlow[i].To(i == index ? 1 : 0, Tok.MotionMs);
+        }
+
         private void PaintWindowButtons(Graphics g)
         {
             for (int i = 0; i < 3; i++)
             {
                 Rectangle r = WinButtonRect(i);
                 bool close = i == 2;
-                if (_winHover == i)
-                {
-                    Ui.FillRound(g, r, Ui.RButton, close ? Ui.T.CloseHoverBg : Ui.PanelHover);
-                }
-                Color color = (_winHover == i && close) ? Ui.T.CloseHoverFg : Ui.TextSecondary;
+                float t = _buttonGlow[i].Value;
+                if (t > 0) Ui.FillRound(g, r, Ui.RButton, Ui.Mix(Ui.Bg, close ? Ui.T.CloseHoverBg : Ui.PanelHover, t));
+                Color color = close ? Ui.Mix(Ui.TextSecondary, Ui.T.CloseHoverFg, t) : Ui.TextSecondary;
                 int cx = r.X + r.Width / 2;
                 int cy = r.Y + r.Height / 2;
                 float width = Math.Max(1.3f, Ui.Scale * 1.4f);
@@ -1373,7 +992,7 @@ namespace WtSkin
                 Ui.FillRound(g, iconRect, Ui.RCard, Ui.Accent);
             }
 
-            // 第一行：图标 / 标题 / 版本号+构建时间（11~12px 弱化色，与标题基线对齐）。
+            // 第一行：图标 / 标题 / 版本号（11~12px 弱化色，与标题基线对齐）。
             int tx = iconRect.Right + Ui.Sp16;
             int titleLine = Ui.LineHeight(Ui.Title);
             int titleTop = row1Top + (row1H - titleLine) / 2;
@@ -1381,7 +1000,7 @@ namespace WtSkin
                     new Rectangle(tx, titleTop, Ui.S(340), titleLine),
                     TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPrefix);
 
-            string versionText = BuildInfo.HeaderText;
+            string versionText = BuildInfo.DisplayVersion;
             Size titleSize = TextRenderer.MeasureText(Lang.T("战雷涂装管理器", "WTSkinManager"), Ui.Title);
             int versionX = tx + titleSize.Width + Ui.Sp8;
             int versionLine = Ui.LineHeight(Ui.Small);
@@ -1491,13 +1110,13 @@ namespace WtSkin
             _updateBanner.Visible = false;
             _updateBanner.ViewClicked += delegate
             {
-                SemVer version = _bannerVersion;
-                DismissUpdateBanner(version);
+                string published = _bannerPublishedAt;
+                DismissUpdateBanner(published);
                 OpenSettings(3);
             };
             _updateBanner.CloseClicked += delegate
             {
-                DismissUpdateBanner(_bannerVersion);
+                DismissUpdateBanner(_bannerPublishedAt);
             };
             Controls.Add(_updateBanner);
         }
@@ -1526,9 +1145,9 @@ namespace WtSkin
                     }
                     if (result.State == UpdateState.NewVersion && result.Latest != null)
                     {
-                        if (UpdateService.ShouldNotify(result.Latest))
+                        if (UpdateService.ShouldNotify(result.PublishedAt))
                         {
-                            ShowUpdateBanner(result.Latest);
+                            ShowUpdateBanner(result.Latest, result.PublishedAt);
                         }
                         else
                         {
@@ -1552,24 +1171,25 @@ namespace WtSkin
             }
         }
 
-        private void ShowUpdateBanner(SemVer version)
+        private void ShowUpdateBanner(SemVer version, string published)
         {
             if (_updateBanner == null || version == null)
             {
                 return;
             }
-            _bannerVersion = version;
+            _bannerPublishedAt = published;
+            UpdateService.MarkNotified(published);
             _updateBanner.SetVersion("v" + version.ToDisplay());
             _updateBanner.Visible = true;
             LayoutChrome();
             Config.Log("自动检查更新：发现新版本 v" + version.ToDisplay() + "，显示顶部提示条");
         }
 
-        private void DismissUpdateBanner(SemVer version)
+        private void DismissUpdateBanner(string published)
         {
-            if (version != null)
+            if (published != null)
             {
-                UpdateService.MarkNotified(version);
+                UpdateService.MarkNotified(published);
             }
             if (_updateBanner != null)
             {
@@ -1591,29 +1211,11 @@ namespace WtSkin
             _manager.Dock = DockStyle.Fill;
             _managerHost.Controls.Add(_manager);
             _manager.Show();
-            _manager.ReloadNow();
-            _manager.Refresh();
-        }
-
-        private static bool SystemAnimationsEnabled()
-        {
-            try
-            {
-                bool enabled = true;
-                if (SystemParametersInfo(0x1042, 0, ref enabled, 0))
-                {
-                    return enabled;
-                }
-            }
-            catch
-            {
-            }
-            return true;
         }
 
         private void SwitchPage(int page)
         {
-            if (page < 0 || page > 1 || page == _page)
+            if (_analysis != null || page < 0 || page > 2 || page == _page)
             {
                 return;
             }
@@ -1621,42 +1223,24 @@ namespace WtSkin
             {
                 EnsureManager();
             }
+            if (page == 2 && _voice == null)
+            {
+                _voice = new VoicePage(OpenSettings);
+                _voice.Visible = false;
+                Controls.Add(_voice);
+                _voice.BringToFront();
+            }
             _footer.Visible = page == 0;
             LayoutChrome();
-            if (page == 1 && _manager != null && !_manager.IsDisposed)
-            {
-                _manager.Refresh();
-            }
-            Control show = page == 1 ? (Control)_managerHost : (Control)_body;
-            Control hide = page == 1 ? (Control)_body : (Control)_managerHost;
-            StopPageAnimation(true);
-            hide.Visible = false;
-            show.Visible = true;
-            show.BringToFront();
-            // 切页时隐藏/显示会改变空态拖放区高度，按钮位置随之变化；
-            // 同时整块重绘并立即刷新，避免旧位置残留一帧（表现为两个「选择文件」按钮）。
-            hide.Invalidate(true);
-            show.Invalidate(true);
-            Update();
-            LayoutResizeEdges();
-            _tabs.Active = page;
-            _tabs.Invalidate();
+            _body.Visible = page == 0;
+            _managerHost.Visible = page == 1;
+            if (_voice != null) _voice.Visible = page == 2;
+
             _page = page;
-            if (Ui.Animations && SystemAnimationsEnabled())
-            {
-                try
-                {
-                    show.Refresh();
-                }
-                catch
-                {
-                }
-                StartPageAnimation(show);
-            }
-            else
-            {
-                show.Left = 0;
-            }
+            _tabs.Active = page;
+            LayoutResizeEdges();
+            if (page == 2) _voice.RefreshPage();
+            if (page == 1) _manager.RefreshIfNeeded();
         }
 
         private Rectangle GameChipRect()
@@ -1724,7 +1308,7 @@ namespace WtSkin
             _body.Controls.Add(_detail);
             BuildDetail();
 
-            _listPanel = new FlowLayoutPanel();
+            _listPanel = new SmoothFlowPanel();
             _listPanel.FlowDirection = FlowDirection.TopDown;
             _listPanel.WrapContents = false;
             _listPanel.AutoScroll = true;
@@ -1882,157 +1466,30 @@ namespace WtSkin
                 g.DrawLine(pen, Ui.Sp24, Ui.S(56), _detail.Width - Ui.Sp24, Ui.S(56));
             }
 
-            if (_guideT > 0.002f)
+            float alpha = _detailTransition == null ? 1f : _detailTransition.Value;
+            if (_detailGuide)
             {
-                DrawGuide(g, _guideT);
+                string intro = Lang.T("添加涂装包后，可在这里核对载具和文件大小。",
+                                      "Add a skin package to review vehicles and file sizes here.");
+                int width = _detail.ClientSize.Width - Ui.Sp24 * 2;
+                var lines = Ui.WrapLines(intro, Ui.Body, width);
+                int line = Ui.LineHeight(Ui.Body) + Ui.Sp8;
+                int y = Math.Max(Ui.S(72), (_detail.Height - lines.Count * line) / 2);
+                foreach (string text in lines)
+                {
+                    DrawTextAlpha(g, text, Ui.Body, Ui.TextSecondary,
+                        new Rectangle(Ui.Sp24, y, width, line), Ui.Center, alpha);
+                    y += line;
+                }
             }
-            if (_guideT < 0.998f)
-            {
-                DrawDetailText(g, 1f - _guideT);
-            }
+            else DrawDetailText(g, alpha);
         }
 
         private void DrawTextAlpha(Graphics g, string text, Font font, Color color, Rectangle rect,
                                    TextFormatFlags flags, float alpha)
         {
-            if (string.IsNullOrEmpty(text) || alpha <= 0.002f)
-            {
-                return;
-            }
-            if (alpha >= 0.998f)
-            {
-                Ui.DrawText(g, text, font, color, rect, flags);
-                return;
-            }
-            int a = (int)(255 * alpha);
-            StringFormat format = new StringFormat(StringFormat.GenericDefault);
-            format.Trimming = StringTrimming.EllipsisCharacter;
-            format.FormatFlags |= StringFormatFlags.NoWrap;
-            if ((flags & TextFormatFlags.HorizontalCenter) != 0)
-            {
-                format.Alignment = StringAlignment.Center;
-            }
-            else if ((flags & TextFormatFlags.Right) != 0)
-            {
-                format.Alignment = StringAlignment.Far;
-            }
-            float y = rect.Y;
-            if ((flags & TextFormatFlags.VerticalCenter) != 0)
-            {
-                format.LineAlignment = StringAlignment.Center;
-                y = rect.Y;
-            }
-            else if ((flags & TextFormatFlags.Bottom) != 0)
-            {
-                format.LineAlignment = StringAlignment.Far;
-            }
-            else
-            {
-                format.LineAlignment = StringAlignment.Near;
-            }
-            TextRenderingHint oldHint = g.TextRenderingHint;
-            g.TextRenderingHint = TextRenderingHint.AntiAlias;
-            using (SolidBrush brush = new SolidBrush(Color.FromArgb(a, color)))
-            {
-                g.DrawString(text, font, brush, new RectangleF(rect.X, y, rect.Width, rect.Height), format);
-            }
-            g.TextRenderingHint = oldHint;
-            format.Dispose();
-        }
-
-        private void DrawGuide(Graphics g, float alpha)
-        {
-            int width = _detail.ClientSize.Width;
-            int pad = Ui.Sp24;
-            int textWidth = width - pad * 2;
-            Font introFont = Ui.Body;
-            int lineHeight = (int)(Ui.LineHeight(introFont) * 1.6f);
-            string intro = Lang.T("导入涂装包后，这里会显示文件数、体积和可导入的载具。", "Drop a skin package to see file count, size and detected vehicles.");
-            List<string> introLines = Ui.WrapLines(intro, introFont, textWidth);
-            Font itemFont = Ui.CardSub;
-            int itemHeight = (int)(Ui.LineHeight(itemFont) * 1.6f);
-
-            int introHeight = introLines.Count * lineHeight;
-            int gap = Ui.Sp24;
-            int itemsHeight = itemHeight * 3 + Ui.Sp8 * 2;
-            int blockHeight = introHeight + gap + itemsHeight;
-            int top = _detail.ClientSize.Height / 3 - blockHeight / 2;
-            if (top < Ui.S(84))
-            {
-                top = Ui.S(84);
-            }
-
-            int y = top;
-            for (int i = 0; i < introLines.Count; i++)
-            {
-                DrawTextAlpha(g, introLines[i], introFont, Ui.TextSecondary,
-                        new Rectangle(pad, y, textWidth, lineHeight), TextFormatFlags.Left | TextFormatFlags.Top, alpha);
-                y += lineHeight;
-            }
-            y += gap;
-
-            string[] items = new string[]
-            {
-                Lang.T("支持 .zip 压缩包或已解压的文件夹", "Supports .zip packages or extracted folders"),
-                Lang.T("可以一次拖入多个涂装包", "Drop multiple packages at once"),
-                Lang.T("识别出的载具需勾选后再导入", "Tick detected vehicles before importing")
-            };
-            Color itemColor = Ui.TextSecondary;
-            for (int i = 0; i < items.Length; i++)
-            {
-                Rectangle iconRect = new Rectangle(pad, y + (itemHeight - Ui.S(18)) / 2, Ui.S(18), Ui.S(18));
-                DrawGuideIcon(g, i, iconRect, alpha);
-                DrawTextAlpha(g, items[i], itemFont, itemColor,
-                        new Rectangle(pad + Ui.S(30), y, textWidth - Ui.S(30), itemHeight),
-                        TextFormatFlags.Left | TextFormatFlags.Top, alpha);
-                y += itemHeight + Ui.Sp8;
-            }
-        }
-
-        private void DrawGuideIcon(Graphics g, int kind, Rectangle rect, float alpha)
-        {
-            Color color = Ui.TextWeak;
-            if (alpha < 0.998f)
-            {
-                color = Color.FromArgb((int)(255 * alpha), color);
-            }
-            using (Pen pen = new Pen(color, Math.Max(1.2f, Ui.Scale * 1.3f)))
-            {
-                pen.StartCap = LineCap.Round;
-                pen.EndCap = LineCap.Round;
-                if (kind == 0)
-                {
-                    int left = rect.X + Ui.S(1);
-                    int right = rect.Right - Ui.S(1);
-                    int top = rect.Y + Ui.S(3);
-                    int bottom = rect.Bottom - Ui.S(2);
-                    g.DrawLines(pen, new Point[] {
-                        new Point(left, bottom), new Point(left, top),
-                        new Point(rect.X + rect.Width / 2 - Ui.S(1), top),
-                        new Point(rect.X + rect.Width / 2 + Ui.S(1), top + Ui.S(3)),
-                        new Point(right, top + Ui.S(3)), new Point(right, bottom),
-                        new Point(left, bottom)
-                    });
-                }
-                else if (kind == 1)
-                {
-                    int left = rect.X + Ui.S(2);
-                    int right = rect.Right - Ui.S(2);
-                    int top = rect.Y + Ui.S(6);
-                    g.DrawRectangle(pen, left, top, right - left, Ui.S(8));
-                    g.DrawRectangle(pen, left, top - Ui.S(4), right - left, Ui.S(8));
-                }
-                else
-                {
-                    Rectangle box = new Rectangle(rect.X + Ui.S(1), rect.Y + Ui.S(2), rect.Width - Ui.S(2), rect.Height - Ui.S(4));
-                    g.DrawRectangle(pen, box);
-                    g.DrawLines(pen, new Point[] {
-                        new Point(box.X + Ui.S(3), box.Y + box.Height / 2),
-                        new Point(box.X + Ui.S(6), box.Y + box.Height / 2 + Ui.S(3)),
-                        new Point(box.Right - Ui.S(3), box.Y + Ui.S(3))
-                    });
-                }
-            }
+            if (!string.IsNullOrEmpty(text))
+                Ui.DrawText(g, text, font, Ui.Mix(Ui.CardBg, color, alpha), rect, flags);
         }
 
         private void DrawDetailText(Graphics g, float alpha)
@@ -2085,7 +1542,7 @@ namespace WtSkin
             {
                 return;
             }
-            bool show = !_detailGuide && !_guideAnimating;
+            bool show = !_detailGuide;
             _vehPanel.Visible = show;
             _refreshButton.Visible = show && _detailRefreshVisible;
             _manualButton.Visible = show && _detailManualVisible;
@@ -2093,58 +1550,13 @@ namespace WtSkin
 
         private void SetDetailGuide(bool guide)
         {
-            if (_detailGuide == guide && !_guideAnimating)
-            {
-                ApplyDetailChildren();
-                return;
-            }
-            if (_detailGuide == guide)
-            {
-                return;
-            }
+            bool changed = _detailGuide != guide;
             _detailGuide = guide;
-            if (!Ui.Motion || _detail.ClientSize.Width <= 0)
+            ApplyDetailChildren();
+            if (changed && Ui.Animations && _detail.IsHandleCreated)
             {
-                _guideT = guide ? 1f : 0f;
-                _guideAnimating = false;
-                ApplyDetailChildren();
-                _detail.Invalidate();
-                return;
-            }
-            _guideFrom = _guideT;
-            _guideStart = DateTime.UtcNow;
-            _guideAnimating = true;
-            _vehPanel.Visible = false;
-            _refreshButton.Visible = false;
-            _manualButton.Visible = false;
-            if (_guideTimer == null)
-            {
-                _guideTimer = new Timer();
-                _guideTimer.Interval = 16;
-                _guideTimer.Tick += delegate { StepGuideAnimation(); };
-            }
-            _guideTimer.Stop();
-            _guideTimer.Start();
-        }
-
-        private void StepGuideAnimation()
-        {
-            double t = (DateTime.UtcNow - _guideStart).TotalMilliseconds / Tok.PanelMotionMs;
-            float target = _detailGuide ? 1f : 0f;
-            if (t >= 1 || _detail.IsDisposed)
-            {
-                _guideT = target;
-                _guideAnimating = false;
-                if (_guideTimer != null)
-                {
-                    _guideTimer.Stop();
-                }
-                ApplyDetailChildren();
-            }
-            else
-            {
-                double eased = 1 - Math.Pow(1 - t, 3);
-                _guideT = _guideFrom + (target - _guideFrom) * (float)eased;
+                _detailTransition.Snap(0.62f);
+                _detailTransition.To(1f, Tok.PanelMotionMs);
             }
             _detail.Invalidate();
         }
@@ -2163,6 +1575,7 @@ namespace WtSkin
             Controls.Add(_footer);
 
             _status = new Label();
+            _status.AutoEllipsis = true;
             _status.Font = Ui.Small;
             _status.ForeColor = Ui.TextWeak;
             _status.BackColor = Ui.Page;
@@ -2186,11 +1599,20 @@ namespace WtSkin
             _footer.Controls.Add(open);
 
             FlatButton clear = new FlatButton();
+            _clearPackages = clear;
             clear.Text = Lang.T("清空列表", "Clear list");
             clear.Font = Ui.Body;
             clear.BackColor = Ui.Page;
             clear.Click += delegate
             {
+                if (_analysis != null)
+                {
+                    _cancelAnalysis = true;
+                    _analysis.CancelAsync();
+                    _clearPackages.Enabled = false;
+                    _status.Text = Lang.T("完成当前文件后停止…", "Stopping after the current file…");
+                    return;
+                }
                 _packages.Clear();
                 _selected = null;
                 RefreshList();
@@ -2214,7 +1636,7 @@ namespace WtSkin
             int top = (_footer.Height - height) / 2;
             int right = width - pad;
             FlatButton open = FindButton(Lang.T("打开UserSkins文件夹", "Open UserSkins"));
-            FlatButton clear = FindButton(Lang.T("清空列表", "Clear list"));
+            FlatButton clear = _clearPackages;
             int openWidth = open == null ? Ui.S(176) : Math.Max(Ui.S(176), ButtonTextWidth(open) + Ui.S(32));
             int clearWidth = clear == null ? Ui.S(96) : Math.Max(Ui.S(96), ButtonTextWidth(clear) + Ui.S(28));
             int importWidth = Math.Max(Ui.S(166), ButtonTextWidth(_importButton) + Ui.S(36));
@@ -2260,7 +1682,12 @@ namespace WtSkin
 
         private void OnDragEnter(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (_page == 2)
+            {
+                _voice.DragOverFiles(e);
+                return;
+            }
+            if (_analysis == null && e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 e.Effect = DragDropEffects.Copy;
                 _drop.Hot = true;
@@ -2279,44 +1706,88 @@ namespace WtSkin
             {
                 return;
             }
-            AddPaths(paths);
+            if (_page == 2) _voice.Import(paths);
+            else AddPaths(paths);
         }
 
         private void AddPaths(string[] paths)
         {
-            Cursor previous = Cursor;
-            Cursor = Cursors.WaitCursor;
-            int added = 0;
-            List<string> errors = new List<string>();
-            for (int i = 0; i < paths.Length; i++)
+            if (_analysis != null) return;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (SkinPackage item in _packages) seen.Add(item.SourcePath);
+            var pending = new List<string>();
+            foreach (string path in paths)
+                if (!string.IsNullOrEmpty(path) && seen.Add(path)) pending.Add(path);
+            if (pending.Count == 0) return;
+            if (_page != 0) SwitchPage(0);
+
+            var worker = new System.ComponentModel.BackgroundWorker();
+            worker.WorkerSupportsCancellation = true;
+            worker.WorkerReportsProgress = true;
+            _analysis = worker;
+            _cancelAnalysis = false;
+            _body.Enabled = _tabs.Enabled = _settingsButton.Enabled = _langButton.Enabled = false;
+            _importButton.Enabled = false;
+            _clearPackages.Text = Lang.T("取消识别", "Cancel scan");
+            _clearPackages.Enabled = true;
+            LayoutFooter();
+            string progress = Lang.T("正在识别 ", "Scanning ");
+            _status.Text = progress + "0 / " + pending.Count;
+            var results = new List<SkinPackage>();
+            string root = Config.UserSkinsDir;
+            worker.DoWork += delegate(object sender, System.ComponentModel.DoWorkEventArgs e)
             {
-                string path = paths[i];
-                bool duplicate = false;
-                for (int p = 0; p < _packages.Count; p++)
+                var folders = Importer.IndexFolders(root);
+                var watch = Stopwatch.StartNew();
+                for (int i = 0; i < pending.Count && !worker.CancellationPending; i++)
                 {
-                    if (string.Equals(_packages[p].SourcePath, path, StringComparison.OrdinalIgnoreCase))
+                    SkinPackage package = SkinPackage.Analyze(pending[i]);
+                    foreach (DetectedUnit unit in package.Units)
+                        unit.Selected = Importer.LookupFolder(folders, unit.UnitId) != null;
+                    results.Add(package);
+                    if (watch.ElapsedMilliseconds >= 60)
                     {
-                        duplicate = true;
-                        break;
+                        worker.ReportProgress(0, i + 1);
+                        watch.Restart();
                     }
                 }
-                if (duplicate)
-                {
-                    continue;
-                }
-                SkinPackage package = SkinPackage.Analyze(path);
-                ApplySelectionDefaults(package);
-                if (!package.Ready && package.Error.Length > 0)
-                {
-                    errors.Add(Path.GetFileName(path) + "：" + package.Error);
-                }
-                _packages.Add(package);
-                added++;
-            }
-            Cursor = previous;
-            if (added > 0)
+                e.Cancel = worker.CancellationPending;
+            };
+            worker.ProgressChanged += delegate(object sender, System.ComponentModel.ProgressChangedEventArgs e)
             {
-                _selected = _packages[_packages.Count - 1];
+                if (!IsDisposed && _analysis == worker && !worker.CancellationPending)
+                    _status.Text = progress + e.UserState + " / " + pending.Count;
+            };
+            worker.RunWorkerCompleted += delegate(object sender, System.ComponentModel.RunWorkerCompletedEventArgs e)
+            {
+                // 工作线程返回到完成回调之间，用户仍可能点击取消。
+                bool cancelled = _cancelAnalysis || e.Cancelled;
+                _analysis = null;
+                worker.Dispose();
+                if (IsDisposed || Disposing) return;
+                _body.Enabled = _tabs.Enabled = _settingsButton.Enabled = _langButton.Enabled = true;
+                _clearPackages.Text = Lang.T("清空列表", "Clear list");
+                if (e.Error != null || cancelled)
+                {
+                    UpdateStatus();
+                    _status.Text = cancelled ? Lang.T("已取消识别，原列表已保留", "Scan cancelled. Original list retained.")
+                                             : Lang.T("识别失败：", "Scan failed: ") + e.Error.Message;
+                    return;
+                }
+                FinishAnalysis(results);
+            };
+            worker.RunWorkerAsync();
+        }
+
+        private void FinishAnalysis(List<SkinPackage> results)
+        {
+            List<string> errors = new List<string>();
+            foreach (SkinPackage package in results)
+            {
+                if (!package.Ready && package.Error.Length > 0)
+                    errors.Add(Path.GetFileName(package.SourcePath) + "：" + package.Error);
+                _packages.Add(package);
+                _selected = package;
             }
             RefreshList();
             if (errors.Count > 0)
@@ -2328,21 +1799,6 @@ namespace WtSkin
                 }
                 MessageBox.Show(this, Lang.T("有些文件没能读取：\n\n", "Some files could not be read:\n\n") + message, Lang.T("提示", "Notice"),
                                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-        }
-
-        /// <summary>
-        /// 默认勾选规则：找到载具文件夹的勾上，没找到的不勾。
-        /// </summary>
-        private static void ApplySelectionDefaults(SkinPackage package)
-        {
-            string skins = Config.UserSkinsDir;
-            bool skinsOk = !string.IsNullOrEmpty(skins) && Directory.Exists(skins);
-            for (int i = 0; i < package.Units.Count; i++)
-            {
-                DetectedUnit unit = package.Units[i];
-                bool hasFolder = skinsOk && Importer.FindExistingFolder(skins, unit.UnitId) != null;
-                unit.Selected = hasFolder;
             }
         }
 
@@ -2400,13 +1856,20 @@ namespace WtSkin
             {
                 PackageCard card = new PackageCard();
                 card.Package = _packages[i];
-                card.Selected = _packages[i] == _selected;
+                card.SetSelected(_packages[i] == _selected);
                 card.Margin = new Padding(0, 0, 0, Ui.GapCard);
                 SkinPackage captured = _packages[i];
                 card.Click += delegate
                 {
+                    if (_selected == captured) return;
                     _selected = captured;
-                    RefreshList();
+                    foreach (Control child in _listPanel.Controls)
+                    {
+                        PackageCard item = child as PackageCard;
+                        if (item != null) item.SetSelected(item.Package == captured);
+                    }
+                    UpdateDetail();
+                    UpdateStatus();
                 };
                 card.RemoveClicked += delegate
                 {
@@ -2499,13 +1962,14 @@ namespace WtSkin
                 _detailMetaColor = Ui.TextDim;
             }
 
+            var folders = Importer.IndexFolders(Config.UserSkinsDir);
             List<RowData> rows = new List<RowData>();
             for (int i = 0; i < _selected.Units.Count; i++)
             {
                 DetectedUnit unit = _selected.Units[i];
                 RowData data = new RowData();
                 data.Unit = unit;
-                data.Folder = Importer.FindExistingFolder(Config.UserSkinsDir, unit.UnitId);
+                data.Folder = Importer.LookupFolder(folders, unit.UnitId);
                 data.History = ImportHistory.Lookup(_selected.Fingerprint, unit.UnitId);
                 rows.Add(data);
             }
@@ -2759,6 +2223,8 @@ namespace WtSkin
 
         private void UpdateStatus()
         {
+            if (_analysis != null) return;
+            var folders = _packages.Count > 0 ? Importer.IndexFolders(Config.UserSkinsDir) : null;
             int selectedCount = 0;
             int missing = 0;
             for (int i = 0; i < _packages.Count; i++)
@@ -2767,7 +2233,7 @@ namespace WtSkin
                 for (int u = 0; u < units.Count; u++)
                 {
                     selectedCount++;
-                    if (Importer.FindExistingFolder(Config.UserSkinsDir, units[u].UnitId) == null)
+                    if (Importer.LookupFolder(folders, units[u].UnitId) == null)
                     {
                         missing++;
                     }
@@ -2802,6 +2268,7 @@ namespace WtSkin
                 _detail.Invalidate();
             }
             _importButton.Text = selectedCount > 0 ? Lang.T("导入选中（", "Import selected (") + selectedCount + "）" : Lang.T("导入选中", "Import selected");
+            _clearPackages.Enabled = _packages.Count > 0;
             _importButton.Enabled = selectedCount > 0;
             if (_footer != null && _footer.Width > 0)
             {
@@ -2893,10 +2360,12 @@ namespace WtSkin
                 MessageBox.Show(this, msg, Lang.T("创建涂装目录", "Create skin folder"), MessageBoxButtons.OK,
                                 failed > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
             }
+            if (_manager != null) _manager.MarkDirty();
             RefreshFolders(false);
+            var folders = Importer.IndexFolders(Config.UserSkinsDir);
             for (int i = 0; i < valid.Count; i++)
             {
-                if (Importer.FindExistingFolder(Config.UserSkinsDir, valid[i].UnitId) == null)
+                if (Importer.LookupFolder(folders, valid[i].UnitId) == null)
                 {
                     return false;
                 }
@@ -2910,6 +2379,7 @@ namespace WtSkin
             UpdateStatus();
             if (notify)
             {
+                var folders = Importer.IndexFolders(Config.UserSkinsDir);
                 List<DetectedUnit> missing = new List<DetectedUnit>();
                 HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 for (int i = 0; i < _packages.Count; i++)
@@ -2919,7 +2389,7 @@ namespace WtSkin
                     {
                         DetectedUnit unit = units[u];
                         if (seen.Add(unit.UnitId) &&
-                            Importer.FindExistingFolder(Config.UserSkinsDir, unit.UnitId) == null)
+                            Importer.LookupFolder(folders, unit.UnitId) == null)
                         {
                             missing.Add(unit);
                         }
@@ -2928,6 +2398,7 @@ namespace WtSkin
                 if (missing.Count > 0)
                 {
                     EnsureTemplateFolders(missing);
+                    folders = Importer.IndexFolders(Config.UserSkinsDir);
                     UpdateDetail();
                     UpdateStatus();
                 }
@@ -2939,7 +2410,7 @@ namespace WtSkin
                     for (int u = 0; u < units.Count; u++)
                     {
                         total++;
-                        if (Importer.FindExistingFolder(Config.UserSkinsDir, units[u].UnitId) != null)
+                        if (Importer.LookupFolder(folders, units[u].UnitId) != null)
                         {
                             found++;
                         }
@@ -3032,25 +2503,13 @@ namespace WtSkin
             List<DetectedUnit> missing = CollectMissing(selected);
             if (missing.Count > 0)
             {
-                bool allFound = EnsureTemplateFolders(missing);
+                // 按设置询问/自动创建/关闭；未创建的载具不会中止流程，而是在确认导入列表里显示为「未识别」。
+                EnsureTemplateFolders(missing);
                 RefreshFolders(false);
-                missing = CollectMissing(selected);
-                if (!allFound || missing.Count > 0)
-                {
-                    UpdateDetail();
-                    UpdateStatus();
-                    return;
-                }
             }
 
             ImportPlan plan = Importer.Build(selected);
-            if (plan.Missing.Count > 0)
-            {
-                MessageBox.Show(this, Lang.T("还有载具没有文件夹，请先在游戏里创建。", "Some vehicles still have no folder. Create them in game first."), Lang.T("提示", "Notice"),
-                                MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-            if (plan.Targets.Count == 0)
+            if (plan.Targets.Count == 0 && plan.Missing.Count == 0)
             {
                 MessageBox.Show(this, Lang.T("没有生成任何导入目标。", "No import targets were generated."), Lang.T("提示", "Notice"),
                                 MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -3082,21 +2541,49 @@ namespace WtSkin
                 ImportTarget done = result.DoneTargets[i];
                 ImportHistory.Record(done.Package.Fingerprint, done.Unit.UnitId, done.TargetDir);
             }
-            Config.Log("导入 " + plan.Targets.Count + " 个载具，成功 " + result.Done.Count +
-                       Lang.T("，失败 ", ", failed ") + result.Failed.Count);
+            int importedCount = 0;
+            int overwrittenCount = 0;
+            int skippedCount = 0;
+            int failedCount = 0;
+            if (result.Outcomes.Count == 0)
+            {
+                importedCount = result.Done.Count;
+                failedCount = result.Failed.Count;
+            }
+            else
+            {
+                for (int i = 0; i < result.Outcomes.Count; i++)
+                {
+                    switch (result.Outcomes[i].Kind)
+                    {
+                        case ImportOutcomeKind.Imported: importedCount++; break;
+                        case ImportOutcomeKind.Overwritten: overwrittenCount++; break;
+                        case ImportOutcomeKind.Skipped: skippedCount++; break;
+                        default: failedCount++; break;
+                    }
+                }
+            }
+            Config.Log("导入 " + plan.Targets.Count + " 个条目，成功 " + importedCount + "，覆盖 " + overwrittenCount +
+                       "，跳过 " + skippedCount + "，失败 " + failedCount);
             for (int i = 0; i < result.Done.Count; i++)
             {
                 Config.Log("  OK  " + result.Done[i]);
+            }
+            for (int i = 0; i < result.Skipped.Count; i++)
+            {
+                Config.Log("  SKIP  " + result.Skipped[i]);
             }
             for (int i = 0; i < result.Failed.Count; i++)
             {
                 Config.Log("  FAIL  " + result.Failed[i]);
             }
 
-            string subtitle = result.Failed.Count == 0
-                ? Lang.T("已导入 ", "Imported ") + result.Done.Count + Lang.T(" 个涂装", " skins")
-                : Lang.T("完成 ", "Completed ") + result.Done.Count + Lang.T(" 个，失败 ", ", failed ") + result.Failed.Count + Lang.T(" 个", "");
-            using (ResultForm done = new ResultForm(result, Lang.T("导入完成", "Import complete"), subtitle))
+            string subtitle = Lang.T("共 ", "Total ") + (importedCount + overwrittenCount + skippedCount + failedCount) +
+                              Lang.T(" 项：导入 ", " items: imported ") + importedCount +
+                              Lang.T(" · 覆盖 ", " · overwritten ") + overwrittenCount +
+                              Lang.T(" · 跳过 ", " · skipped ") + skippedCount +
+                              Lang.T(" · 失败 ", " · failed ") + failedCount;
+            using (ResultForm done = new ResultForm(result, Lang.T("导入结果", "Import results"), subtitle))
             {
                 done.ShowDialog(this);
             }
@@ -3117,12 +2604,14 @@ namespace WtSkin
                 MessageBox.Show(this, note.Trim(), Lang.T("导入提示", "Import notice"), MessageBoxButtons.OK,
                                 validation.Illegal.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
             }
+            if (_manager != null) _manager.MarkDirty();
             // 不清理列表：导入后立刻能看到“上次导入”标记和最新文件夹状态。
             RefreshList();
         }
 
         private static List<DetectedUnit> CollectMissing(List<SkinPackage> packages)
         {
+            var folders = Importer.IndexFolders(Config.UserSkinsDir);
             List<DetectedUnit> missing = new List<DetectedUnit>();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < packages.Count; i++)
@@ -3136,7 +2625,7 @@ namespace WtSkin
                         continue;
                     }
                     seen.Add(unit.UnitId);
-                    if (Importer.FindExistingFolder(Config.UserSkinsDir, unit.UnitId) == null)
+                    if (Importer.LookupFolder(folders, unit.UnitId) == null)
                     {
                         missing.Add(unit);
                     }
@@ -3152,11 +2641,18 @@ namespace WtSkin
 
         private void OpenSettings(int startPage)
         {
+            string gameBefore = Config.GameDir;
             using (SettingsForm settings = new SettingsForm(startPage))
             {
                 DialogResult result = settings.ShowDialog(this);
                 if (result == DialogResult.OK)
                 {
+                    if (_manager != null && !string.Equals(gameBefore, Config.GameDir, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _manager.MarkDirty();
+                        if (_page == 1) _manager.RefreshIfNeeded();
+                    }
+                    if (_page == 2) _voice.SettingsChanged();
                     _header.Invalidate();
                     RefreshPathChip();
                     UpdateDetail();

@@ -15,8 +15,8 @@ namespace WtSkin
     /// <summary>无边框对话框基类：自带标题栏、拖动、关闭按钮、淡入。</summary>
     internal class ModalForm : Form
     {
-        private bool _dragging;
-        private Point _dragOffset;
+        private readonly Tween _headingLight;
+        private readonly Tween _closeLight;
         protected string Heading = "";
         protected int ContentTop = 58;
         protected Panel Content;
@@ -25,6 +25,8 @@ namespace WtSkin
 
         public ModalForm(string heading, int width, int height)
         {
+            _headingLight = new Tween(this, 0);
+            _closeLight = new Tween(this, 0);
             Heading = heading;
             Text = heading;
             FormBorderStyle = FormBorderStyle.None;
@@ -47,13 +49,61 @@ namespace WtSkin
             Content.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             Controls.Add(Content);
 
+            Load += delegate
+            {
+                if (!ChromeHidden) FitWorkArea(Screen.FromControl(Owner ?? this).WorkingArea.Size);
+            };
             Shown += delegate
             {
                 CenterOnScreenIfNeeded();
                 KeepOnScreen();
                 Native.ThemeScrollbars(this);
-                Ui.SlideIn(this);
+                if (!ChromeHidden) _headingLight.To(1, Tok.PanelMotionMs);
             };
+        }
+
+        // 先压缩批量列表，只有极小工作区才滚动表单其余内容。
+        protected virtual void FitWorkArea(Size area)
+        {
+            int margin = Ui.S(12);
+            int width = Math.Min(ClientSize.Width, Math.Max(1, area.Width - margin * 2));
+            int height = Math.Min(ClientSize.Height, Math.Max(1, area.Height - margin * 2));
+            if (width == ClientSize.Width && height == ClientSize.Height) return;
+            Size design = Content.Size;
+            List<Control> actions = new List<Control>();
+            foreach (Control child in Content.Controls)
+            {
+                if (child is FlatButton && child.Bottom >= design.Height - Ui.S(24))
+                    actions.Add(child);
+            }
+            int footer = 0;
+            if (actions.Count > 0)
+            {
+                int x = width - margin;
+                int rowHeight = 0;
+                actions.Sort(delegate(Control a, Control b) { return b.Left.CompareTo(a.Left); });
+                foreach (Control action in actions)
+                {
+                    if (x - action.Width < margin && rowHeight > 0)
+                    {
+                        footer += rowHeight + Ui.Sp8;
+                        x = width - margin;
+                        rowHeight = 0;
+                    }
+                    action.Parent = this;
+                    action.Location = new Point(x - action.Width, height - margin - footer - action.Height);
+                    rowHeight = Math.Max(rowHeight, action.Height);
+                    x = action.Left - Ui.Sp8;
+                }
+                footer += rowHeight + margin * 2;
+            }
+            Content.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            ClientSize = new Size(width, height);
+            Content.Size = new Size(width - Ui.S(2), Math.Max(1, height - footer - ContentTop - Ui.S(1)));
+            Content.AutoScroll = true;
+            // 给纵向滚动条预留边距，避免仅因高度不足多出横滚条。
+            int scrollWidth = design.Width <= Content.Width ? 0 : design.Width;
+            Content.AutoScrollMinSize = new Size(scrollWidth, Math.Max(0, design.Height - footer));
         }
 
         private void CenterOnScreenIfNeeded()
@@ -152,17 +202,14 @@ namespace WtSkin
                 }
                 headingX = gearRect.Right + Ui.S(10);
             }
-            Ui.DrawText(g, Heading, Ui.H1, Ui.Text,
+            Ui.DrawText(g, Heading, Ui.H1, Ui.Mix(Ui.TextDim, Ui.Text, _headingLight.Value),
                     new Rectangle(headingX, 0, Width - headingX - Ui.S(50), ContentTop),
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
             Rectangle close = CloseRect();
-            bool hot = close.Contains(PointToClient(Cursor.Position));
-            if (hot)
-            {
-                Ui.FillRound(g, close, Ui.S(6), Ui.T.CloseHoverBg);
-            }
-            using (Pen pen = new Pen(hot ? Ui.T.CloseHoverFg : Ui.TextDim, 1.6f))
+            float hot = _closeLight.Value;
+            if (hot > 0) Ui.FillRound(g, close, Ui.S(6), Ui.Mix(Ui.Panel, Ui.T.CloseHoverBg, hot));
+            using (Pen pen = new Pen(Ui.Mix(Ui.TextDim, Ui.T.CloseHoverFg, hot), 1.6f))
             {
                 int pad = Ui.S(9);
                 g.DrawLine(pen, close.Left + pad, close.Top + pad, close.Right - pad, close.Bottom - pad);
@@ -197,8 +244,8 @@ namespace WtSkin
                 }
                 if (e.Y < ContentTop)
                 {
-                    _dragging = true;
-                    _dragOffset = e.Location;
+                    Native.DragWindow(this, this);
+                    return;
                 }
             }
             base.OnMouseDown(e);
@@ -211,18 +258,14 @@ namespace WtSkin
                 base.OnMouseMove(e);
                 return;
             }
-            if (_dragging)
-            {
-                Point screen = PointToScreen(e.Location);
-                Location = new Point(screen.X - _dragOffset.X, screen.Y - _dragOffset.Y);
-            }
+            _closeLight.To(CloseRect().Contains(e.Location) ? 1 : 0, Tok.MotionMs);
             base.OnMouseMove(e);
         }
 
-        protected override void OnMouseUp(MouseEventArgs e)
+        protected override void OnMouseLeave(EventArgs e)
         {
-            _dragging = false;
-            base.OnMouseUp(e);
+            _closeLight.To(0, Tok.MotionMs);
+            base.OnMouseLeave(e);
         }
 
         protected override void OnKeyDown(KeyEventArgs e)
@@ -294,11 +337,9 @@ namespace WtSkin
     }
 
     /// <summary>主题色块。</summary>
-    internal class ThemeChip : Control
+    internal class ThemeChip : ChoiceControl
     {
         public int Index;
-        public bool Selected;
-        private bool _hover;
 
         public ThemeChip()
         {
@@ -316,7 +357,7 @@ namespace WtSkin
             Palette p = Palettes.All[Index];
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             Ui.FillRound(g, r, Ui.S(9), p.Bg);
-            Ui.DrawRound(g, r, Ui.S(9), Selected ? Ui.Accent : (_hover ? Ui.Line : Ui.LineSoft), Selected ? 2f : 1f);
+            Ui.DrawRound(g, r, Ui.S(9), Ui.Mix(Ui.Mix(Ui.LineSoft, Ui.Line, HoverAmount), Ui.Accent, SelectionAmount), 1f + SelectionAmount);
 
             int dot = Ui.S(12);
             int x = Ui.S(12);
@@ -340,26 +381,11 @@ namespace WtSkin
             }
         }
 
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            _hover = true;
-            Invalidate();
-            base.OnMouseEnter(e);
-        }
-
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            _hover = false;
-            Invalidate();
-            base.OnMouseLeave(e);
-        }
     }
 
     /// <summary>设置页左侧的分页按钮。</summary>
-    internal class SideTab : Control
+    internal class SideTab : ChoiceControl
     {
-        public bool Selected;
-        private bool _hover;
 
         public SideTab()
         {
@@ -376,41 +402,21 @@ namespace WtSkin
             Graphics g = e.Graphics;
             Ui.Smooth(g);
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
-            if (Selected)
-            {
-                Ui.FillRound(g, r, Ui.S(8), Ui.PanelActive);
-                Ui.FillRound(g, new Rectangle(r.X, r.Y + Ui.S(8), Ui.S(3), r.Height - Ui.S(16)), Ui.S(2), Ui.Accent);
-            }
-            else if (_hover)
-            {
-                Ui.FillRound(g, r, Ui.S(8), Ui.PanelHover);
-            }
-            Ui.DrawText(g, Text, Ui.BodyBold, Selected ? Ui.Text : Ui.TextDim,
+            Color bg = Ui.Mix(SurfaceColor(Ui.Panel), Ui.PanelActive, SelectionAmount);
+            Ui.FillRound(g, r, Ui.S(8), bg);
+            if (SelectionAmount > 0)
+                Ui.FillRound(g, new Rectangle(r.X, r.Y + Ui.S(8), Ui.S(3), r.Height - Ui.S(16)), Ui.S(2), Ui.Mix(bg, Ui.Accent, SelectionAmount));
+            Ui.DrawText(g, Text, Ui.BodyBold, Ui.Mix(Ui.TextDim, Ui.Text, SelectionAmount),
                     new Rectangle(Ui.S(16), 0, Width - Ui.S(20), Height),
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
 
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            _hover = true;
-            Invalidate();
-            base.OnMouseEnter(e);
-        }
-
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            _hover = false;
-            Invalidate();
-            base.OnMouseLeave(e);
-        }
     }
 
     /// <summary>网盘下载按钮：左侧单色图标底（与页面背景区分），右侧文字。</summary>
-    internal class DownloadLinkButton : Control
+    internal class DownloadLinkButton : MotionControl
     {
         public event EventHandler Open;
-        private bool _hover;
-        private bool _down;
         private string _badge = "";
         private string _title = "";
 
@@ -434,13 +440,8 @@ namespace WtSkin
             Cursor = Cursors.Hand;
         }
 
-        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { _hover = false; _down = false; Invalidate(); base.OnMouseLeave(e); }
-        protected override void OnMouseDown(MouseEventArgs e) { _down = true; Invalidate(); base.OnMouseDown(e); }
         protected override void OnMouseUp(MouseEventArgs e)
         {
-            _down = false;
-            Invalidate();
             if (e.Button == MouseButtons.Left && ClientRectangle.Contains(e.Location) && Open != null)
             {
                 Open(this, EventArgs.Empty);
@@ -453,9 +454,9 @@ namespace WtSkin
             Graphics g = e.Graphics;
             Ui.Smooth(g);
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
-            Color fill = _down ? Ui.PanelActive : (_hover ? Ui.PanelHover : Ui.BgSoft);
+            Color fill = SurfaceColor(Ui.BgSoft);
             Ui.FillRound(g, r, Ui.S(10), fill);
-            Ui.DrawRound(g, r, Ui.S(10), _hover ? Ui.Accent : Ui.LineSoft, Ui.BorderWidth);
+            Ui.DrawRound(g, r, Ui.S(10), Ui.Mix(Ui.LineSoft, Ui.Accent, HoverAmount), Ui.BorderWidth);
             int box = Ui.S(30);
             Rectangle icon = new Rectangle(Ui.S(12), (Height - box) / 2, box, box);
             Ui.FillRound(g, icon, Ui.S(8), Ui.PanelActive);
@@ -544,6 +545,8 @@ namespace WtSkin
     {
         private TextBox _dirBox;
         private CheckRow _animRow;
+        private CheckRow _voiceCheck;
+        private bool _resetVoicePrompt;
         private CheckRow _backupRow;
         private Label _zoomLabel;
         private Label _keepLabel;
@@ -845,9 +848,10 @@ namespace WtSkin
 
             _animRow = new CheckRow();
             _animRow.Title = Lang.T("界面动画", "UI animations");
-            _animRow.Subtitle = Lang.T("对话框滑入、卡片悬停渐变等", "Dialog slides and card hover fades");
-            _animRow.Checked = false;
-            _animRow.Visible = false;
+            _animRow.Subtitle = Lang.T("按钮、分页和卡片过渡，跟随系统动画偏好", "Buttons, tabs and cards follow system motion settings");
+            _animRow.Checked = Config.Animations;
+            _animRow.AccessibleName = _animRow.Title;
+            _animRow.AccessibleRole = AccessibleRole.CheckButton;
             _animRow.Left = Ui.S(4);
             _animRow.Top = Ui.S(166);
             _animRow.Width = Ui.S(600);
@@ -859,6 +863,25 @@ namespace WtSkin
                       8, 226, 590, 40, Ui.Small, Ui.TextFaint);
             PageLabel(_pageUi, Lang.T("主题和缩放修改后需要重启程序才会完全生效。", "Theme and zoom changes take full effect after restarting the program."),
                       8, 266, 590, 20, Ui.Small, Ui.Accent);
+
+            PageLabel(_pageUi, Lang.T("语音包", "Voice packs"), 8, 314, 350, 24, Ui.BodyBold, Ui.Text);
+            _voiceCheck = new CheckRow
+            {
+                Title = Lang.T("打开语音包页面时检测 config.blk", "Check config.blk when opening Voice packs"),
+                Subtitle = Lang.T("关闭后仍可查看和导入语音包", "Listing and importing remain available"),
+                Checked = Config.CheckVoiceConfig,
+                AccessibleRole = AccessibleRole.CheckButton
+            };
+            _voiceCheck.AccessibleName = _voiceCheck.Title;
+            _voiceCheck.SetBounds(Ui.S(4), Ui.S(346), Ui.S(600), Ui.S(48));
+            _pageUi.Controls.Add(_voiceCheck);
+            FlatButton reset = PageButton(_pageUi, Lang.T("重置提示", "Reset prompt"), 8, 406, 146, false);
+            reset.Click += delegate
+            {
+                _resetVoicePrompt = true;
+                reset.Text = Lang.T("保存后重置", "Reset on save");
+                reset.Enabled = false;
+            };
         }
 
         private void BuildPrefsPage()
@@ -1615,9 +1638,11 @@ namespace WtSkin
             Config.MissingFolderPolicy = _missingPolicy;
             Config.ThemeIndex = _theme;
             Config.ZoomPercent = _zoom;
-            Config.Animations = false;
+            Config.Animations = _animRow.Checked;
+            Config.CheckVoiceConfig = _voiceCheck.Checked;
+            if (_resetVoicePrompt) Config.VoicePromptedFor = "";
             Config.Save();
-            Ui.Animations = false;
+            Ui.RefreshMotion();
 
             if (zoomChanged || themeChanged)
             {
@@ -2055,38 +2080,20 @@ namespace WtSkin
     {
         private readonly ImportPlan _plan;
         private readonly CheckRow _backupRow;
-        private readonly ListBox _list;
-        private readonly TextBox _nameBox;
+        private readonly Panel _scroll;
+        private readonly List<ImportRowControl> _rows = new List<ImportRowControl>();
+        private readonly List<RowState> _states = new List<RowState>();
+        private readonly Label _summaryLabel;
+        private readonly Label _countsLabel;
         private readonly Label _errorLabel;
-        private readonly Label _pathLabel;
-        private readonly Label _conflictStatus;
         private readonly FlatButton _ok;
-        private readonly FlatButton _resetName;
-        private readonly FlatButton _choiceRename;
-        private readonly FlatButton _choiceOverwrite;
-        private readonly FlatButton _choiceSkip;
-        private readonly Dictionary<ImportTarget, string> _effective = new Dictionary<ImportTarget, string>();
-        private readonly string _defaultName = "";
-        private SkinConflictPolicy _policy = SkinConflictPolicy.Rename;
         private bool _updating;
         public bool Confirmed;
 
         public ImportPlanForm(ImportPlan plan)
-            : base(Lang.T("确认导入", "Confirm import"), 760, 700)
+            : base(Lang.T("确认导入", "Confirm import"), 840, 700)
         {
             _plan = plan;
-
-            string defaultName = "";
-            if (plan.Targets.Count > 0 && plan.Targets[0].Package != null &&
-                plan.Targets[0].Package.TopFolderName != null)
-            {
-                defaultName = plan.Targets[0].Package.TopFolderName;
-            }
-            _defaultName = defaultName;
-            for (int i = 0; i < plan.Targets.Count; i++)
-            {
-                plan.Targets[i].SkinName = defaultName;
-            }
 
             string warnings = "";
             for (int i = 0; i < plan.Warnings.Count && i < 3; i++)
@@ -2098,165 +2105,192 @@ namespace WtSkin
                 warnings += Lang.T("· 还有 ", "· ") + (plan.Warnings.Count - 3) + Lang.T(" 条提示", " more notices");
             }
 
-            int listHeight = Math.Min(240, Math.Max(56, plan.Targets.Count * 52));
-            int listTop = 228;
-            int optionsTop = listTop + listHeight + 10;
-            int warnTop = optionsTop + 50;
+            int totalRows = plan.Targets.Count + plan.Missing.Count;
+            int visibleRows = Math.Min(5, Math.Max(1, totalRows));
+            int listTop = 106;
+            int listHeight = visibleRows * 80;
+            int optionsTop = listTop + listHeight + 8;
+            int warnTop = optionsTop + 46 + 8;
             int warnHeight = warnings.Length > 0 ? 72 : 0;
-            int buttonsTop = warnTop + warnHeight + 10;
-            ResizeToDesign(760, 58 + buttonsTop + 38 + 20);
+            int errorTop = warnTop + warnHeight + 6;
+            int buttonsTop = errorTop + 18 + 8;
+            int height = Math.Max(400, 58 + buttonsTop + 38 + 16);
+            ResizeToDesign(840, height);
 
-            MakeLabel(plan.Targets.Count.ToString(CultureInfo.InvariantCulture) + Lang.T(" 个载具 · 写入 ", " vehicles · write ") +
-                      plan.Targets.Count.ToString(CultureInfo.InvariantCulture) + Lang.T(" 个涂装子文件夹 · 约 ", " skin subfolders · about ") +
-                      Util.HumanSize(plan.TotalBytes),
-                      24, 10, 500, 24, Ui.H1, Ui.Text);
-            MakeLabel(Lang.T("新涂装会写进 UserSkins 下对应载具的 template 文件夹里的子文件夹，不会清空模板文件夹里已有的内容。", "New skins are written into subfolders of each vehicle's template folder and do not clear existing content."),
-                      24, 36, 712, 20, Ui.Small, Ui.TextDim);
-
-            MakeLabel(Lang.T("涂装文件夹名", "Skin folder name"), 24, 62, 200, 20, Ui.SmallBold, Ui.TextDim);
-            TextBox nameBox;
-            MakeField(24, 84, 400, 34, out nameBox);
-            _nameBox = nameBox;
-            _nameBox.Text = defaultName;
-
-            _resetName = MakeButton(Lang.T("使用原文件夹名", "Use original name"), 432, 84, 132, false);
-            _resetName.Height = Ui.S(34);
-            _resetName.Font = Ui.SmallBold;
-
-            _errorLabel = MakeLabel("", 24, 120, 712, 18, Ui.Small, Ui.TextFaint);
-            _errorLabel.AutoEllipsis = true;
-            _pathLabel = MakeLabel("", 24, 140, 712, 20, Ui.Small, Ui.TextFaint);
-            _pathLabel.AutoEllipsis = true;
-
-            MakeLabel(Lang.T("同名涂装文件夹已存在时：", "If a skin folder already exists:"), 24, 166, 280, 20, Ui.SmallBold, Ui.TextDim);
-            _choiceRename = MakeChoice(Lang.T("改名", "Rename"), 24, 188);
-            _choiceOverwrite = MakeChoice(Lang.T("覆盖", "Overwrite"), 114, 188);
-            _choiceSkip = MakeChoice(Lang.T("跳过", "Skip"), 204, 188);
-            _conflictStatus = MakeLabel("", 306, 190, 430, 20, Ui.Small, Ui.TextFaint);
-            _conflictStatus.AutoEllipsis = true;
-
-            _list = new ListBox();
-            _list.Left = Ui.S(24);
-            _list.Top = Ui.S(listTop);
-            _list.Width = Ui.S(712);
-            _list.Height = Ui.S(listHeight);
-            _list.BackColor = Ui.BgSoft;
-            _list.ForeColor = Ui.Text;
-            _list.BorderStyle = BorderStyle.None;
-            _list.DrawMode = DrawMode.OwnerDrawFixed;
-            _list.ItemHeight = Ui.S(52);
-            _list.Font = Ui.Body;
-            _list.IntegralHeight = false;
-            _list.DrawItem += DrawTargetItem;
-            Content.Controls.Add(_list);
-            for (int i = 0; i < plan.Targets.Count; i++)
-            {
-                _list.Items.Add(plan.Targets[i]);
-            }
-
-            _backupRow = new CheckRow();
-            _backupRow.Title = Lang.T("覆盖前备份旧涂装", "Back up old skin before overwrite");
-            _backupRow.Subtitle = Lang.T("复制到安装目录 backups 下，按 载具文件夹 / 涂装名 保留两级结构", "Copied to backups in the install folder, keeping vehicle/skin folders");
-            _backupRow.Checked = Config.Backup;
-            _backupRow.Left = Ui.S(20);
-            _backupRow.Top = Ui.S(optionsTop);
-            _backupRow.Width = Ui.S(700);
-            _backupRow.Height = Ui.S(44);
-            Content.Controls.Add(_backupRow);
-
-            if (warnHeight > 0)
-            {
-                Label warn = MakeLabel(warnings, 24, warnTop, 712, warnHeight, Ui.Small, Ui.Warn);
-                warn.AutoEllipsis = true;
-            }
-
-            FlatButton cancel = MakeButton(Lang.T("取消", "Cancel"), 520, buttonsTop, 96, false);
-            cancel.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
-            _ok = MakeButton(Lang.T("开始导入", "Start import"), 626, buttonsTop, 110, true);
-
-            _nameBox.TextChanged += delegate
+            _summaryLabel = MakeLabel("", 24, 8, 792, 26, Ui.H1, Ui.Text);
+            _countsLabel = MakeLabel("", 24, 38, 792, 18, Ui.SmallBold, Ui.TextDim);
+            MakeLabel(Lang.T("每行独立命名；同名冲突按行单独选择改名 / 覆盖 / 跳过。", "Each row is named independently; choose rename / overwrite / skip per row."),
+                      24, 59, 792, 18, Ui.Small, Ui.TextDim);
+            MakeLabel(Lang.T("涂装文件夹名", "Skin folder name"), 24, 82, 400, 16, Ui.SmallBold, Ui.TextDim);
+            FlatButton resetAll = new FlatButton();
+            resetAll.Text = Lang.T("全部使用原名", "Use all original names");
+            resetAll.Left = Ui.S(646);
+            resetAll.Top = Ui.S(74);
+            resetAll.Width = Ui.S(154);
+            resetAll.Height = Ui.S(28);
+            resetAll.Font = Ui.Small;
+            resetAll.Radius = 6;
+            resetAll.TabStop = false;
+            resetAll.Click += delegate
             {
                 if (_updating)
                 {
                     return;
                 }
-                ApplyName(_nameBox.Text);
+                for (int i = 0; i < _rows.Count; i++)
+                {
+                    ImportRowControl row = _rows[i];
+                    if (row.Target != null)
+                    {
+                        row.SetNameSilently(row.Target.DefaultSkinName);
+                    }
+                }
                 RefreshState();
             };
-            _resetName.Click += delegate
+            Content.Controls.Add(resetAll);
+
+            _scroll = new BufferedPanel();
+            _scroll.Left = Ui.S(20);
+            _scroll.Top = Ui.S(listTop);
+            _scroll.Width = Ui.S(780);
+            _scroll.Height = Ui.S(listHeight);
+            _scroll.BackColor = Ui.Panel;
+            _scroll.AutoScroll = true;
+            _scroll.TabStop = false;
+            Content.Controls.Add(_scroll);
+
+            _updating = true;
+            for (int i = 0; i < plan.Targets.Count; i++)
             {
-                _updating = true;
-                _nameBox.Text = _defaultName;
-                _updating = false;
-                ApplyName(_defaultName);
-                RefreshState();
-                _nameBox.Focus();
-                _nameBox.SelectAll();
-            };
-            _choiceRename.Click += delegate { SelectPolicy(SkinConflictPolicy.Rename); };
-            _choiceOverwrite.Click += delegate { SelectPolicy(SkinConflictPolicy.Overwrite); };
-            _choiceSkip.Click += delegate { SelectPolicy(SkinConflictPolicy.Skip); };
+                ImportRowControl row = new ImportRowControl(this, plan.Targets[i], plan.Targets[i].Unit, false);
+                row.Top = Ui.S(i * 80);
+                _rows.Add(row);
+                _scroll.Controls.Add(row);
+            }
+            for (int i = 0; i < plan.Missing.Count; i++)
+            {
+                ImportRowControl row = new ImportRowControl(this, null, plan.Missing[i], true);
+                row.Top = Ui.S((plan.Targets.Count + i) * 80);
+                _rows.Add(row);
+                _scroll.Controls.Add(row);
+            }
+
+            _backupRow = new CheckRow();
+            _backupRow.Title = Lang.T("覆盖前备份旧涂装", "Back up old skins before overwriting");
+            _backupRow.Subtitle = Lang.T("复制到安装目录 backups 下，按 载具文件夹 / 涂装名 保留两级结构",
+                                         "Copied to backups in the install folder, keeping vehicle folder / skin name");
+            _backupRow.Highlight = true;
+            _backupRow.Checked = Config.Backup;
+            _backupRow.Left = Ui.S(20);
+            _backupRow.Top = Ui.S(optionsTop);
+            _backupRow.Width = Ui.S(780);
+            _backupRow.Height = Ui.S(46);
             _backupRow.Click += delegate
             {
-                UpdateChoiceAvailability();
+                if (_updating)
+                {
+                    return;
+                }
+                if (!_backupRow.Checked)
+                {
+                    for (int i = 0; i < _plan.Targets.Count; i++)
+                    {
+                        if (_plan.Targets[i].Policy == SkinConflictPolicy.Overwrite)
+                        {
+                            _plan.Targets[i].Policy = SkinConflictPolicy.Rename;
+                        }
+                    }
+                }
                 RefreshState();
             };
-            _ok.Click += delegate { Confirm(); };
+            Content.Controls.Add(_backupRow);
 
-            UpdateChoiceAvailability();
-            ApplyName(defaultName);
-            RefreshState();
-
-            Shown += delegate
+            if (warnings.Length > 0)
             {
-                Native.ThemeScrollbars(this);
-                _nameBox.Focus();
-                _nameBox.SelectAll();
-            };
-        }
-
-        private FlatButton MakeChoice(string text, int x, int y)
-        {
-            FlatButton button = MakeButton(text, x, y, 82, false);
-            button.Height = Ui.S(32);
-            button.Font = Ui.SmallBold;
-            return button;
-        }
-
-        private void ApplyName(string name)
-        {
-            for (int i = 0; i < _plan.Targets.Count; i++)
-            {
-                _plan.Targets[i].SkinName = name != null ? name : "";
+                MakeLabel(warnings.TrimEnd(), 24, warnTop, 792, warnHeight, Ui.Small, Ui.TextDim);
             }
+
+            _errorLabel = MakeLabel("", 24, errorTop, 792, 18, Ui.Small, Ui.TextFaint);
+
+            _ok = MakeButton(Lang.T("开始导入", "Start import"), 666, buttonsTop, 150, true);
+            _ok.Click += delegate
+            {
+                if (!_ok.Enabled)
+                {
+                    return;
+                }
+                Confirm();
+            };
+            FlatButton cancel = MakeButton(Lang.T("取消", "Cancel"), 556, buttonsTop, 100, false);
+            cancel.Click += delegate
+            {
+                DialogResult = DialogResult.Cancel;
+                Close();
+            };
+
+            _updating = false;
+            RefreshState();
+            Shown += delegate { Native.ThemeScrollbars(this); };
         }
 
-        private void SelectPolicy(SkinConflictPolicy policy)
+        protected override void FitWorkArea(Size area)
         {
+            int excess = ClientSize.Height - (area.Height - Ui.S(24));
+            int shrink = Math.Min(excess, _scroll.Height - Ui.S(84));
+            if (shrink > 0)
+            {
+                int bottom = _scroll.Bottom;
+                foreach (Control child in Content.Controls)
+                    if (child.Top >= bottom) child.Top -= shrink;
+                _scroll.Height -= shrink;
+                ClientSize = new Size(ClientSize.Width, ClientSize.Height - shrink);
+            }
+            base.FitWorkArea(area);
+        }
+
+        private void OnRowNameChanged(ImportRowControl row)
+        {
+            if (_updating)
+            {
+                return;
+            }
+            RefreshState();
+        }
+
+        private void OnRowReset(ImportRowControl row)
+        {
+            if (row.Target == null)
+            {
+                return;
+            }
+            row.SetNameSilently(row.Target.DefaultSkinName);
+            RefreshState();
+            row.FocusInput();
+        }
+
+        private void OnRowPolicy(ImportRowControl row, SkinConflictPolicy policy)
+        {
+            if (row.Target == null)
+            {
+                return;
+            }
             if (policy == SkinConflictPolicy.Overwrite && !_backupRow.Checked)
             {
                 return;
             }
-            _policy = policy;
-            StyleChoices();
+            row.Target.Policy = policy;
             RefreshState();
         }
 
-        private void UpdateChoiceAvailability()
+        private void EnsureRowVisible(int index)
         {
-            _choiceOverwrite.Enabled = _backupRow.Checked;
-            if (!_backupRow.Checked && _policy == SkinConflictPolicy.Overwrite)
+            if (index < 0 || index >= _rows.Count || !_scroll.IsHandleCreated || _scroll.ClientSize.Height <= 0)
             {
-                _policy = SkinConflictPolicy.Rename;
+                return;
             }
-            StyleChoices();
-        }
-
-        private void StyleChoices()
-        {
-            _choiceRename.Primary = _policy == SkinConflictPolicy.Rename;
-            _choiceOverwrite.Primary = _policy == SkinConflictPolicy.Overwrite;
-            _choiceSkip.Primary = _policy == SkinConflictPolicy.Skip;
+            ImportRowControl row = _rows[index];
+            if (row.Top < 0 || row.Bottom > _scroll.ClientSize.Height)
+                _scroll.ScrollControlIntoView(row);
         }
 
         private void RefreshState()
@@ -2265,204 +2299,599 @@ namespace WtSkin
             {
                 return;
             }
-            string error = SkinNameRules.Validate(_nameBox.Text);
-            _effective.Clear();
-            int conflicts = 0;
-            if (error.Length == 0)
+            int n = _rows.Count;
+            RowState[] states = new RowState[n];
+            for (int i = 0; i < n; i++)
             {
-                Dictionary<string, HashSet<string>> usedByTemplate =
-                    new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-                for (int i = 0; i < _plan.Targets.Count; i++)
+                ImportRowControl row = _rows[i];
+                RowState st = new RowState();
+                st.Unit = row.Unit;
+                st.Missing = row.IsMissing;
+                states[i] = st;
+                if (row.IsMissing)
                 {
-                    ImportTarget target = _plan.Targets[i];
+                    st.StatusText = Lang.T("— 未识别：未找到载具目录，无法导入", "— Unrecognized: vehicle folder not found; cannot import");
+                    st.StatusColor = Ui.TextDim;
+                    continue;
+                }
+                ImportTarget target = row.Target;
+                st.Target = target;
+                string name = row.NameText ?? "";
+                st.Input = name;
+                target.SkinName = name;
+                st.Policy = target.Policy;
+                string err = SkinNameRules.Validate(name);
+                if (err.Length == 0)
+                {
                     string dir;
                     if (!Importer.TryTargetDir(target, out dir))
                     {
-                        if (error.Length == 0)
-                        {
-                            error = Lang.T("目标路径不安全，请检查载具文件夹和涂装文件夹名", "Unsafe target path; check the vehicle and skin folder names");
-                        }
-                        _effective[target] = target.SkinName;
-                        continue;
+                        err = Lang.T("涂装文件夹名不安全（不允许 ..、绝对路径或跳出模板文件夹）", "Unsafe folder name (no .., absolute path, or leaving the template folder)");
                     }
-                    bool exists = Directory.Exists(dir) || File.Exists(dir);
-                    string effective = target.SkinName;
-                    HashSet<string> used;
-                    if (!usedByTemplate.TryGetValue(target.Folder, out used))
+                    else
                     {
-                        used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        usedByTemplate[target.Folder] = used;
+                        st.RawDir = dir;
+                        st.Exists = Directory.Exists(dir) || File.Exists(dir);
                     }
-                    if (exists)
-                    {
-                        conflicts++;
-                        if (_policy == SkinConflictPolicy.Rename)
-                        {
-                            effective = Importer.UniqueSkinName(target.Folder, target.SkinName, used);
-                        }
-                    }
-                    used.Add(effective);
-                    _effective[target] = effective;
+                }
+                st.Error = err;
+            }
+
+            // 1) 同一载具下原始名重复（大小写不敏感）。
+            Dictionary<string, int> rawGroups = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < n; i++)
+            {
+                RowState st = states[i];
+                if (st.Missing || st.Error.Length > 0 || st.Target == null)
+                {
+                    continue;
+                }
+                string key = st.Target.Folder + "\u0001" + st.Input.Trim();
+                int count;
+                rawGroups.TryGetValue(key, out count);
+                rawGroups[key] = count + 1;
+            }
+            for (int i = 0; i < n; i++)
+            {
+                RowState st = states[i];
+                if (st.Missing || st.Error.Length > 0 || st.Target == null)
+                {
+                    continue;
+                }
+                string key = st.Target.Folder + "\u0001" + st.Input.Trim();
+                int count;
+                rawGroups.TryGetValue(key, out count);
+                if (count > 1)
+                {
+                    st.Duplicate = true;
+                    st.Error = Lang.T("同一载具下涂装文件夹名重复，请修改", "Duplicate skin folder name for this vehicle; please rename");
                 }
             }
 
-            if (error.Length > 0)
+            // 2) 每行独立算最终目录名（改名时避开同载具其他行占用的名字）。
+            Dictionary<string, List<string>> reserved = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < n; i++)
             {
-                _errorLabel.Text = "✗ " + error;
+                RowState st = states[i];
+                if (st.Missing || st.Error.Length > 0 || st.Target == null)
+                {
+                    continue;
+                }
+                List<string> list;
+                if (!reserved.TryGetValue(st.Target.Folder, out list))
+                {
+                    list = new List<string>();
+                    reserved[st.Target.Folder] = list;
+                }
+                list.Add(st.Input);
+            }
+            for (int i = 0; i < n; i++)
+            {
+                RowState st = states[i];
+                if (st.Missing || st.Error.Length > 0 || st.Target == null)
+                {
+                    continue;
+                }
+                ImportTarget target = st.Target;
+                List<string> list;
+                if (!reserved.TryGetValue(target.Folder, out list))
+                {
+                    list = new List<string>();
+                    reserved[target.Folder] = list;
+                }
+                SkinConflictPolicy policy = target.Policy;
+                if (st.Exists && policy == SkinConflictPolicy.Overwrite && !_backupRow.Checked)
+                {
+                    policy = SkinConflictPolicy.Rename;
+                    target.Policy = policy;
+                }
+                st.Policy = policy;
+                if (st.Exists)
+                {
+                    if (policy == SkinConflictPolicy.Skip)
+                    {
+                        st.Skipped = true;
+                        st.Effective = st.Input;
+                    }
+                    else if (policy == SkinConflictPolicy.Overwrite)
+                    {
+                        st.Effective = st.Input;
+                    }
+                    else
+                    {
+                        string effective = Importer.UniqueSkinName(target.Folder, st.Input, list);
+                        st.AutoRenamed = !string.Equals(effective, st.Input, StringComparison.OrdinalIgnoreCase);
+                        st.Effective = effective;
+                    }
+                }
+                else
+                {
+                    st.Effective = st.Input;
+                }
+                st.TemplateName = Path.GetFileName(target.Folder);
+                list.Add(st.Effective);
+            }
+
+            // 3) 最终目标名重复（例如两行最终都落到同一个目录）。
+            Dictionary<string, int> effGroups = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < n; i++)
+            {
+                RowState st = states[i];
+                if (st.Missing || st.Error.Length > 0 || st.Target == null)
+                {
+                    continue;
+                }
+                string key = st.Target.Folder + "\u0001" + st.Effective;
+                int count;
+                effGroups.TryGetValue(key, out count);
+                effGroups[key] = count + 1;
+            }
+            for (int i = 0; i < n; i++)
+            {
+                RowState st = states[i];
+                if (st.Missing || st.Error.Length > 0 || st.Target == null)
+                {
+                    continue;
+                }
+                string key = st.Target.Folder + "\u0001" + st.Effective;
+                int count;
+                effGroups.TryGetValue(key, out count);
+                if (count > 1)
+                {
+                    st.Duplicate = true;
+                    st.Error = Lang.T("同一载具下最终文件夹名重复，请修改", "Final folder names duplicate for this vehicle; please rename");
+                }
+            }
+
+            // 4) 逐行状态与顶部计数。
+            int importable = 0;
+            int conflicts = 0;
+            int missingCount = 0;
+            string firstError = "";
+            for (int i = 0; i < n; i++)
+            {
+                RowState st = states[i];
+                if (st.Missing)
+                {
+                    missingCount++;
+                    continue;
+                }
+                if (st.Duplicate || st.Exists)
+                {
+                    conflicts++;
+                }
+                if (st.Error.Length > 0)
+                {
+                    if (firstError.Length == 0)
+                    {
+                        firstError = Lang.T("第 ", "Row ") + (i + 1) + Lang.T(" 项：", ": ") + st.Error;
+                    }
+                    st.StatusText = "✗ " + st.Error;
+                    st.StatusColor = Ui.Bad;
+                    continue;
+                }
+                if (st.Skipped)
+                {
+                    st.StatusText = Lang.T("— 同名文件夹已存在，将跳过", "— Same-name folder exists; will skip");
+                    st.StatusColor = Ui.TextDim;
+                    continue;
+                }
+                importable++;
+                if (st.Exists && st.Policy == SkinConflictPolicy.Overwrite)
+                {
+                    st.StatusText = Lang.T("⚠ 同名文件夹已存在，将先备份再覆盖", "⚠ Same-name folder exists; back up, then overwrite");
+                    st.StatusColor = Ui.Warn;
+                }
+                else if (st.AutoRenamed)
+                {
+                    st.StatusText = Lang.T("⚠ 同名文件夹已存在，将自动改名为「", "⚠ Same-name folder exists; auto-renamed to \"") + st.Effective + Lang.T("」", "\"");
+                    st.StatusColor = Ui.Warn;
+                }
+                else
+                {
+                    st.StatusText = Lang.T("✓ 可导入 → ", "✓ Ready → ") + st.TemplateName + "\\" + st.Effective;
+                    st.StatusColor = Ui.Good;
+                }
+            }
+
+            // 5) 汇总与实时体积估算。
+            long estimate = 0;
+            for (int i = 0; i < _plan.Targets.Count; i++)
+            {
+                if (!states[i].Skipped && _plan.Targets[i].Package != null)
+                {
+                    estimate += _plan.Targets[i].Package.TotalBytes;
+                }
+            }
+            for (int i = 0; i < n; i++)
+            {
+                RowState st = states[i];
+                if (st.Target == null || !st.Exists || st.Policy != SkinConflictPolicy.Overwrite || !_backupRow.Checked || st.RawDir.Length == 0)
+                {
+                    continue;
+                }
+                if (Directory.Exists(st.RawDir))
+                {
+                    estimate += Util.DirectorySize(st.RawDir);
+                }
+            }
+            _plan.TotalBytes = estimate;
+
+            _summaryLabel.Text = planVehicleCount().ToString(CultureInfo.InvariantCulture) +
+                                 Lang.T(" 个载具 · ", " vehicles · ") +
+                                 planTargets().ToString(CultureInfo.InvariantCulture) +
+                                 Lang.T(" 个涂装子文件夹 · 约 ", " skin subfolders · about ") +
+                                 Util.HumanSize(estimate);
+            _countsLabel.Text = Lang.T("可导入 ", "Importable ") + importable.ToString(CultureInfo.InvariantCulture) +
+                                Lang.T(" · 冲突 ", " · Conflicts ") + conflicts.ToString(CultureInfo.InvariantCulture) +
+                                Lang.T(" · 未识别 ", " · Unrecognized ") + missingCount.ToString(CultureInfo.InvariantCulture);
+            _countsLabel.ForeColor = firstError.Length > 0 ? Ui.Bad : Ui.Text;
+
+            if (firstError.Length > 0)
+            {
+                _errorLabel.Text = "✗ " + firstError;
                 _errorLabel.ForeColor = Ui.Bad;
             }
+            else if (importable == 0)
+            {
+                _errorLabel.Text = Lang.T("没有可导入的条目", "No importable items");
+                _errorLabel.ForeColor = Ui.Warn;
+            }
             else
             {
-                _errorLabel.Text = Lang.T("✓ 名称可用，会直接作为子文件夹名。", "✓ Name is valid and will be used as the subfolder name.");
+                _errorLabel.Text = Lang.T("✓ 可以开始导入（逐条写入，每行一个文件夹）", "✓ Ready to import (each row writes one folder)");
                 _errorLabel.ForeColor = Ui.TextFaint;
             }
-            _ok.Enabled = error.Length == 0;
+            _ok.Enabled = firstError.Length == 0 && importable > 0;
 
-            _pathLabel.Text = BuildPathPreview(error.Length == 0);
-            UpdateConflictStatus(conflicts);
-            _list.Invalidate();
+            _states.Clear();
+            _states.AddRange(states);
+            for (int i = 0; i < n; i++)
+            {
+                _rows[i].ApplyState(states[i], _backupRow.Checked);
+            }
+
+            if (firstError.Length > 0)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    if (states[i].Error.Length > 0)
+                    {
+                        EnsureRowVisible(i);
+                        break;
+                    }
+                }
+            }
         }
 
-        private string BuildPathPreview(bool valid)
+        private int planTargets()
         {
-            if (_plan.Targets.Count == 0)
-            {
-                return "";
-            }
-            ImportTarget first = _plan.Targets[0];
-            string templateName;
-            try
-            {
-                templateName = Path.GetFileName(first.Folder.TrimEnd(Path.DirectorySeparatorChar));
-            }
-            catch
-            {
-                templateName = Lang.T("template_<载具ID>", "template_<vehicle ID>");
-            }
-            string name = _nameBox.Text;
-            string effective;
-            if (_effective.TryGetValue(first, out effective) && effective.Length > 0)
-            {
-                name = effective;
-            }
-            string sep = Path.DirectorySeparatorChar.ToString();
-            string path = "UserSkins" + sep + templateName + sep +
-                          (valid && name.Length > 0 ? name : Lang.T("<涂装文件夹名>", "<skin folder name>"));
-            string text = Lang.T("写入预览：", "Write preview: ") + path;
-            if (_plan.Targets.Count > 1)
-            {
-                text += Lang.T("     （其余 ", "     (the other ") + (_plan.Targets.Count - 1) + Lang.T(" 个载具写入各自的 template 文件夹）", " vehicles write to their own template folders)");
-            }
-            return text;
+            return _plan.Targets.Count;
         }
 
-        private void UpdateConflictStatus(int conflicts)
+        private int planVehicleCount()
         {
-            if (conflicts == 0)
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < _plan.Targets.Count; i++)
             {
-                _conflictStatus.Text = Lang.T("当前没有同名涂装文件夹。", "No conflicting skin folder.");
-                _conflictStatus.ForeColor = Ui.TextFaint;
-                return;
+                ImportTarget t = _plan.Targets[i];
+                if (t.Unit != null && !string.IsNullOrEmpty(t.Unit.UnitId))
+                {
+                    seen.Add(t.Unit.UnitId);
+                }
             }
-            string rule;
-            if (_policy == SkinConflictPolicy.Rename)
+            for (int i = 0; i < _plan.Missing.Count; i++)
             {
-                rule = Lang.T("自动改名后写入", "write with auto-renamed folder");
+                DetectedUnit u = _plan.Missing[i];
+                if (u != null && !string.IsNullOrEmpty(u.UnitId))
+                {
+                    seen.Add(u.UnitId);
+                }
             }
-            else if (_policy == SkinConflictPolicy.Overwrite)
-            {
-                rule = Lang.T("先备份旧涂装再覆盖", "back up and overwrite");
-            }
-            else
-            {
-                rule = Lang.T("跳过，不改动", "skip without changes");
-            }
-            _conflictStatus.Text = Lang.T("有 ", "There are ") + conflicts.ToString(CultureInfo.InvariantCulture) +
-                                   Lang.T(" 个同名涂装文件夹：", " conflicting skin folders: ") + rule + "。";
-            _conflictStatus.ForeColor = Ui.Warn;
+            return seen.Count;
         }
 
         private void Confirm()
         {
-            string error = SkinNameRules.Validate(_nameBox.Text);
-            if (error.Length > 0)
+            RefreshState();
+            if (!_ok.Enabled)
             {
-                RefreshState();
-                _nameBox.Focus();
                 return;
             }
-            for (int i = 0; i < _plan.Targets.Count; i++)
-            {
-                ImportTarget target = _plan.Targets[i];
-                string effective;
-                if (_effective.TryGetValue(target, out effective) && effective.Length > 0)
-                {
-                    target.SkinName = effective;
-                }
-                string nameError = SkinNameRules.Validate(target.SkinName);
-                if (nameError.Length > 0)
-                {
-                    _errorLabel.Text = "✗ " + nameError;
-                    _errorLabel.ForeColor = Ui.Bad;
-                    _ok.Enabled = false;
-                    return;
-                }
-            }
-            _plan.Conflict = _policy;
             Config.Backup = _backupRow.Checked;
             Config.Save();
+            for (int i = 0; i < _states.Count && i < _plan.Targets.Count; i++)
+            {
+                RowState st = _states[i];
+                if (st.Target == null || st.Error.Length > 0)
+                {
+                    continue;
+                }
+                st.Target.SkinName = st.Effective;
+                st.Target.Policy = st.Policy;
+            }
             _plan.TotalBytes = Importer.EstimateBytes(_plan);
             Confirmed = true;
             DialogResult = DialogResult.OK;
             Close();
         }
 
-        private void DrawTargetItem(object sender, DrawItemEventArgs e)
+        private class RowState
         {
-            if (e.Index < 0 || e.Index >= _list.Items.Count)
-            {
-                return;
-            }
-            ImportTarget target = (ImportTarget)_list.Items[e.Index];
-            Graphics g = e.Graphics;
-            Ui.Smooth(g);
-            Rectangle r = new Rectangle(e.Bounds.X, e.Bounds.Y, e.Bounds.Width - 1, e.Bounds.Height - 1);
-            int left = r.X + Ui.S(10);
-            string nationName = target.Unit.Vehicle != null ? NationInfo.Name(target.Unit.Vehicle.Nation) : "";
-            if (nationName.Length > 0)
-            {
-                Rectangle flagRect = new Rectangle(left, r.Y + Ui.S(6), Ui.S(24), Ui.S(16));
-                NationInfo.Draw(g, flagRect, target.Unit.Vehicle.Nation);
-                left = flagRect.Right + Ui.S(7);
-            }
-            string title = target.Unit.Title + (nationName.Length > 0 ? "   ·   " + nationName : "");
-            Ui.DrawText(g, title, Ui.BodyBold, Ui.Text,
-                    new Rectangle(left, r.Y + Ui.S(4), Math.Max(Ui.S(80), r.Right - left - r.Width / 2), Ui.S(22)),
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-            Ui.DrawText(g, "← " + target.Package.Name, Ui.Small, Ui.TextFaint,
-                    new Rectangle(r.X + r.Width / 2, r.Y + Ui.S(4), r.Width / 2 - Ui.S(10), Ui.S(22)),
-                    TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+            public ImportTarget Target;
+            public DetectedUnit Unit;
+            public bool Missing;
+            public string Input = "";
+            public string RawDir = "";
+            public string Error = "";
+            public bool Duplicate;
+            public bool Exists;
+            public bool Skipped;
+            public bool AutoRenamed;
+            public string Effective = "";
+            public string TemplateName = "";
+            public SkinConflictPolicy Policy = SkinConflictPolicy.Rename;
+            public string StatusText = "";
+            public Color StatusColor = Ui.TextDim;
+        }
 
-            string templateName = Path.GetFileName(target.Folder.TrimEnd(Path.DirectorySeparatorChar));
-            string effective;
-            if (!_effective.TryGetValue(target, out effective) || effective.Length == 0)
+        private class ImportRowControl : Panel
+        {
+            private readonly ImportPlanForm _form;
+            private readonly ImportTarget _target;
+            private readonly DetectedUnit _unit;
+            private readonly bool _missing;
+            private Panel _field;
+            private TextBox _nameBox;
+            private FlatButton _resetButton;
+            private FlatButton _renameButton;
+            private FlatButton _overwriteButton;
+            private FlatButton _skipButton;
+            private RowState _state;
+            private bool _fieldError;
+            private bool _fieldFocused;
+            private bool _suppress;
+
+            public ImportRowControl(ImportPlanForm form, ImportTarget target, DetectedUnit unit, bool missing)
             {
-                effective = _nameBox.Text;
+                _form = form;
+                _target = target;
+                _unit = unit;
+                _missing = missing;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                         ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+                BackColor = Ui.Panel;
+                Width = Ui.S(756);
+                Height = Ui.S(76);
+
+                if (missing || target == null)
+                {
+                    return;
+                }
+
+                _field = new Panel();
+                _field.Left = Ui.S(12);
+                _field.Top = Ui.S(25);
+                _field.Width = Ui.S(250);
+                _field.Height = Ui.S(30);
+                _field.BackColor = Ui.BgSoft;
+                _field.Paint += delegate(object sender, PaintEventArgs pe)
+                {
+                    Ui.Smooth(pe.Graphics);
+                    Rectangle fr = new Rectangle(0, 0, _field.Width - 1, _field.Height - 1);
+                    Ui.FillRound(pe.Graphics, fr, Ui.S(7), Ui.PanelActive);
+                    Color border = _fieldError ? Ui.Bad : (_fieldFocused ? Ui.Accent : Ui.Line);
+                    Ui.DrawRound(pe.Graphics, fr, Ui.S(7), border, _fieldError ? 2f : 1f);
+                };
+                Controls.Add(_field);
+
+                _nameBox = new TextBox();
+                _nameBox.BorderStyle = BorderStyle.None;
+                _nameBox.BackColor = Ui.PanelActive;
+                _nameBox.ForeColor = Ui.Text;
+                _nameBox.Font = Ui.Body;
+                _nameBox.Left = Ui.S(9);
+                _nameBox.Top = Math.Max(0, (_field.Height - _nameBox.PreferredHeight) / 2);
+                _nameBox.Width = _field.Width - Ui.S(18);
+                _nameBox.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
+                _nameBox.Text = target.SkinName ?? "";
+                _nameBox.TextChanged += delegate
+                {
+                    if (!_suppress)
+                    {
+                        _form.OnRowNameChanged(this);
+                    }
+                };
+                _nameBox.Enter += delegate { _fieldFocused = true; _field.Invalidate(); };
+                _nameBox.Leave += delegate { _fieldFocused = false; _field.Invalidate(); };
+                _field.Controls.Add(_nameBox);
+
+                _resetButton = MakeRowButton(Lang.T("使用原文件夹名", "Use original name"), 268, 126);
+                _resetButton.Click += delegate { _form.OnRowReset(this); };
+                Controls.Add(_resetButton);
+
+                _renameButton = MakeRowButton(Lang.T("改名", "Rename"), 532, 64);
+                _renameButton.Click += delegate { _form.OnRowPolicy(this, SkinConflictPolicy.Rename); };
+                Controls.Add(_renameButton);
+
+                _overwriteButton = MakeRowButton(Lang.T("覆盖", "Overwrite"), 602, 76);
+                _overwriteButton.Click += delegate { _form.OnRowPolicy(this, SkinConflictPolicy.Overwrite); };
+                Controls.Add(_overwriteButton);
+
+                _skipButton = MakeRowButton(Lang.T("跳过", "Skip"), 684, 60);
+                _skipButton.Click += delegate { _form.OnRowPolicy(this, SkinConflictPolicy.Skip); };
+                Controls.Add(_skipButton);
+
+                _renameButton.Visible = false;
+                _overwriteButton.Visible = false;
+                _skipButton.Visible = false;
             }
-            bool conflict = false;
-            string dir;
-            if (effective.Length > 0 && Importer.TryTargetDir(target, out dir))
+
+            private FlatButton MakeRowButton(string text, int x, int width)
             {
-                conflict = Directory.Exists(dir) || File.Exists(dir);
+                FlatButton button = new FlatButton();
+                button.Text = text;
+                button.Left = Ui.S(x);
+                button.Top = Ui.S(25);
+                button.Width = Ui.S(width);
+                button.Height = Ui.S(30);
+                button.Font = Ui.Small;
+                button.Radius = 6;
+                button.TabStop = false;
+                return button;
             }
-            string sep = Path.DirectorySeparatorChar.ToString();
-            string line = "→ " + templateName + sep + (effective.Length > 0 ? effective : Lang.T("<涂装文件夹名>", "<skin folder name>"));
-            Ui.DrawText(g, line, Ui.Small, conflict ? Ui.Warn : Ui.Good,
-                    new Rectangle(r.X + Ui.S(10), r.Y + Ui.S(25), r.Width - Ui.S(20), Ui.S(18)),
-                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-            using (Pen pen = new Pen(Ui.LineSoft, 1f))
+
+            public ImportTarget Target
             {
-                g.DrawLine(pen, r.X + Ui.S(10), r.Bottom - 1, r.Right - Ui.S(10), r.Bottom - 1);
+                get { return _target; }
+            }
+
+            public DetectedUnit Unit
+            {
+                get { return _unit; }
+            }
+
+            public bool IsMissing
+            {
+                get { return _missing; }
+            }
+
+            public string NameText
+            {
+                get { return _nameBox != null ? _nameBox.Text : ""; }
+            }
+
+            public void SetNameSilently(string text)
+            {
+                if (_nameBox == null)
+                {
+                    return;
+                }
+                _suppress = true;
+                _nameBox.Text = text ?? "";
+                _suppress = false;
+            }
+
+            public void FocusInput()
+            {
+                if (_nameBox == null)
+                {
+                    return;
+                }
+                _nameBox.Focus();
+                _nameBox.SelectAll();
+            }
+
+            public void ApplyState(RowState state, bool backupEnabled)
+            {
+                _state = state;
+                if (_missing || _target == null)
+                {
+                    Invalidate();
+                    return;
+                }
+                _fieldError = state != null && state.Error.Length > 0;
+                _field.Invalidate();
+                bool showPolicy = state != null && state.Exists;
+                _renameButton.Visible = showPolicy;
+                _overwriteButton.Visible = showPolicy;
+                _skipButton.Visible = showPolicy;
+                if (showPolicy)
+                {
+                    SkinConflictPolicy policy = state.Policy;
+                    _renameButton.Primary = policy == SkinConflictPolicy.Rename;
+                    _overwriteButton.Primary = policy == SkinConflictPolicy.Overwrite;
+                    _skipButton.Primary = policy == SkinConflictPolicy.Skip;
+                    _overwriteButton.Enabled = backupEnabled;
+                }
+                Invalidate();
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                Ui.Smooth(g);
+                Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+                Color fill = Ui.BgSoft;
+                Color border = Ui.LineSoft;
+                float borderWidth = 1f;
+                if (_state != null)
+                {
+                    if (_state.Error.Length > 0 || _state.Duplicate)
+                    {
+                        border = Ui.Bad;
+                        fill = Ui.Mix(Ui.BgSoft, Ui.Bad, 0.07f);
+                        borderWidth = Math.Max(1.5f, Ui.Scale * 1.5f);
+                    }
+                    else if (_state.Exists && !_state.Skipped)
+                    {
+                        border = Ui.Warn;
+                        fill = Ui.Mix(Ui.BgSoft, Ui.Warn, 0.05f);
+                    }
+                }
+                Ui.FillRound(g, r, Ui.S(8), fill);
+                Ui.DrawRound(g, r, Ui.S(8), border, borderWidth);
+
+                string title = _unit != null ? _unit.ShortTitle : "";
+                string nationCode = _unit != null && _unit.Vehicle != null ? _unit.Vehicle.Nation : "";
+                int left = Ui.S(12);
+                if (nationCode.Length > 0)
+                {
+                    Rectangle flagRect = new Rectangle(left, Ui.S(4), Ui.S(24), Ui.S(16));
+                    NationInfo.Draw(g, flagRect, nationCode);
+                    left = flagRect.Right + Ui.S(8);
+                }
+                if (_missing)
+                {
+                    Ui.DrawText(g, title, Ui.BodyBold, Ui.TextDim,
+                                new Rectangle(left, Ui.S(8), Math.Max(Ui.S(60), Width - left - Ui.S(12)), Ui.S(24)),
+                                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                    if (_state != null && _state.StatusText.Length > 0)
+                    {
+                        Ui.DrawText(g, _state.StatusText, Ui.Small, _state.StatusColor,
+                                    new Rectangle(Ui.S(12), Ui.S(40), Width - Ui.S(24), Ui.S(24)),
+                                    TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                    }
+                    return;
+                }
+
+                int pkgW = Ui.S(220);
+                Rectangle titleRect = new Rectangle(left, Ui.S(2), Math.Max(Ui.S(80), Width - left - pkgW - Ui.S(12)), Ui.S(22));
+                Ui.DrawText(g, title, Ui.BodyBold, Ui.Text, titleRect,
+                            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                if (_target != null && _target.Package != null)
+                {
+                    string pkg = "← " + _target.Package.Name;
+                    Ui.DrawText(g, pkg, Ui.Small, Ui.TextDim,
+                                new Rectangle(Width - pkgW - Ui.S(12), Ui.S(2), pkgW, Ui.S(22)),
+                                TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                }
+                if (_state != null && _state.StatusText.Length > 0)
+                {
+                    Ui.DrawText(g, _state.StatusText, Ui.Small, _state.StatusColor,
+                                new Rectangle(Ui.S(12), Ui.S(57), Width - Ui.S(24), Ui.S(17)),
+                                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                }
             }
         }
     }
@@ -2533,6 +2962,11 @@ namespace WtSkin
                 {
                     result = new ImportResult();
                     result.Failed.Add(Lang.T("导入失败：", "Import failed: ") + ex.Message);
+                    ImportOutcome outcome = new ImportOutcome();
+                    outcome.Kind = ImportOutcomeKind.Failed;
+                    outcome.Title = Lang.T("导入", "Import");
+                    outcome.Message = ex.Message;
+                    result.Outcomes.Add(outcome);
                 }
                 Final(result);
             });
@@ -2591,49 +3025,102 @@ namespace WtSkin
     internal class ResultForm : ModalForm
     {
         public ResultForm(ImportResult result, string title, string subtitle)
-            : base(title, 620, 420)
+            : base(title, 680, 460)
         {
-            int items = result.Done.Count + result.Failed.Count;
-            int listHeight = Math.Min(260, Math.Max(68, items * 34));
-            int buttonsTop = 48 + listHeight + 18;
-            ResizeToDesign(620, 58 + buttonsTop + 38 + 20);
+            List<ImportOutcome> outcomes = new List<ImportOutcome>(result.Outcomes);
+            if (outcomes.Count == 0)
+            {
+                for (int i = 0; i < result.Done.Count; i++)
+                {
+                    ImportOutcome o = new ImportOutcome();
+                    o.Kind = ImportOutcomeKind.Imported;
+                    o.Title = result.Done[i];
+                    outcomes.Add(o);
+                }
+                for (int i = 0; i < result.Failed.Count; i++)
+                {
+                    ImportOutcome o = new ImportOutcome();
+                    o.Kind = ImportOutcomeKind.Failed;
+                    o.Title = result.Failed[i];
+                    outcomes.Add(o);
+                }
+            }
+            int failed = 0;
+            int skipped = 0;
+            for (int i = 0; i < outcomes.Count; i++)
+            {
+                if (outcomes[i].Kind == ImportOutcomeKind.Failed)
+                {
+                    failed++;
+                }
+                else if (outcomes[i].Kind == ImportOutcomeKind.Skipped)
+                {
+                    skipped++;
+                }
+            }
 
-            MakeLabel(subtitle, 24, 10, 560, 24, Ui.H1,
-                      result.Failed.Count == 0 ? Ui.Good : Ui.Warn);
+            int itemH = 54;
+            int listHeight = Math.Min(300, Math.Max(70, outcomes.Count * itemH));
+            int listTop = 68;
+            int buttonsTop = listTop + listHeight + 16;
+            ResizeToDesign(680, Math.Max(360, 58 + buttonsTop + 38 + 16));
+
+            Label subtitleLabel = MakeLabel(subtitle, 24, 10, 632, 28, Ui.BodyBold,
+                                           failed > 0 ? Ui.Warn : (skipped > 0 ? Ui.Text : Ui.Good));
+            subtitleLabel.AutoEllipsis = true;
 
             ListBox list = new ListBox();
             list.Left = Ui.S(24);
-            list.Top = Ui.S(48);
-            list.Width = Ui.S(570);
+            list.Top = Ui.S(listTop);
+            list.Width = Ui.S(632);
             list.Height = Ui.S(listHeight);
             list.BackColor = Ui.BgSoft;
             list.ForeColor = Ui.Text;
             list.BorderStyle = BorderStyle.None;
             list.DrawMode = DrawMode.OwnerDrawFixed;
-            list.ItemHeight = Ui.S(34);
+            list.ItemHeight = Ui.S(itemH);
             list.Font = Ui.Body;
             list.IntegralHeight = false;
             list.DrawItem += delegate(object sender, DrawItemEventArgs e)
             {
-                if (e.Index < 0)
+                if (e.Index < 0 || e.Index >= list.Items.Count)
                 {
                     return;
                 }
-                string text = (string)list.Items[e.Index];
-                Ui.Smooth(e.Graphics);
-                Color color = text.StartsWith("✕", StringComparison.Ordinal) ? Ui.Bad :
-                              text.StartsWith("!", StringComparison.Ordinal) ? Ui.Warn : Ui.Text;
-                Ui.DrawText(e.Graphics, text, Ui.Body, color,
-                        new Rectangle(e.Bounds.X + Ui.S(8), e.Bounds.Y, e.Bounds.Width - Ui.S(8), e.Bounds.Height),
-                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                ImportOutcome o = (ImportOutcome)list.Items[e.Index];
+                Graphics g = e.Graphics;
+                Ui.Smooth(g);
+                Color kindColor = o.Kind == ImportOutcomeKind.Failed ? Ui.Bad :
+                                  (o.Kind == ImportOutcomeKind.Skipped ? Ui.TextDim :
+                                  (o.Kind == ImportOutcomeKind.Overwritten ? Ui.Warn : Ui.Good));
+                string icon = o.Kind == ImportOutcomeKind.Failed ? "✕" :
+                              (o.Kind == ImportOutcomeKind.Skipped ? "—" :
+                              (o.Kind == ImportOutcomeKind.Overwritten ? "↻" : "✓"));
+                string kindLabel = o.Kind == ImportOutcomeKind.Failed ? Lang.T("失败", "Failed") :
+                                   (o.Kind == ImportOutcomeKind.Skipped ? Lang.T("已跳过", "Skipped") :
+                                   (o.Kind == ImportOutcomeKind.Overwritten ? Lang.T("已覆盖", "Overwritten") : Lang.T("已导入", "Imported")));
+                int pad = Ui.S(8);
+                Rectangle r1 = new Rectangle(e.Bounds.X + pad, e.Bounds.Y + Ui.S(3), e.Bounds.Width - pad * 2, Ui.S(23));
+                int targetW = Math.Min(Ui.S(250), Math.Max(Ui.S(60), e.Bounds.Width / 2));
+                string target = o.TemplateName.Length > 0 ? o.TemplateName + "\\" + o.FolderName : "";
+                Rectangle r1Text = r1;
+                if (target.Length > 0)
+                {
+                    r1Text.Width = Math.Max(Ui.S(40), r1.Width - targetW - Ui.S(8));
+                    Ui.DrawText(g, "→ " + target, Ui.Small, Ui.TextDim,
+                                new Rectangle(r1.Right - targetW, r1.Y, targetW, r1.Height),
+                                TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                }
+                Ui.DrawText(g, icon + "  " + o.Title, Ui.BodyBold, Ui.Text, r1Text,
+                            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                string line2 = kindLabel + (o.Message.Length > 0 ? " · " + o.Message : "");
+                Ui.DrawText(g, line2, Ui.Small, o.Kind == ImportOutcomeKind.Failed ? Ui.Bad : Ui.TextDim,
+                            new Rectangle(e.Bounds.X + pad, e.Bounds.Y + Ui.S(27), e.Bounds.Width - pad * 2, Ui.S(20)),
+                            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             };
-            for (int i = 0; i < result.Done.Count; i++)
+            for (int i = 0; i < outcomes.Count; i++)
             {
-                list.Items.Add("✓  " + result.Done[i]);
-            }
-            for (int i = 0; i < result.Failed.Count; i++)
-            {
-                list.Items.Add("✕  " + result.Failed[i]);
+                list.Items.Add(outcomes[i]);
             }
             Content.Controls.Add(list);
             Shown += delegate { Native.ThemeScrollbars(this); };
@@ -2647,7 +3134,7 @@ namespace WtSkin
                     System.Diagnostics.Process.Start("explorer.exe", "\"" + dir + "\"");
                 }
             };
-            FlatButton close = MakeButton(Lang.T("完成", "Done"), 486, buttonsTop, 108, true);
+            FlatButton close = MakeButton(Lang.T("完成", "Done"), 548, buttonsTop, 108, true);
             close.Click += delegate { DialogResult = DialogResult.OK; Close(); };
         }
     }

@@ -146,7 +146,7 @@ $asmText = Get-Content -Raw -Encoding UTF8 (Join-Path $SrcDir 'AssemblyInfo.cs')
 $asmMatch = [regex]::Match($asmText, 'AssemblyVersion\("([0-9]+(?:\.[0-9]+){1,3})"\)')
 if (-not $asmMatch.Success) { throw 'src\AssemblyInfo.cs 里找不到 AssemblyVersion' }
 $buildVersion = $asmMatch.Groups[1].Value
-$shortVersion = (($buildVersion.Split('.')[0..2]) -join '.')
+$shortVersion = if ($buildVersion.StartsWith('0.')) { $buildVersion } else { ($buildVersion.Split('.')[0..2] -join '.') }
 
 # ---------------- 图标清单 ----------------
 Write-Step '校验载具图标清单'
@@ -293,9 +293,9 @@ foreach ($line in Get-Content -Encoding UTF8 $ChangelogPath) {
     if ($line -match '^##\s+(\d+(?:\.\d+){1,3})') { $changelogVersions += $matches[1] }
 }
 $updateShort = @()
-foreach ($version in $updateVersions) { $updateShort += (($version.Split('.')[0..2]) -join '.') }
+foreach ($version in $updateVersions) { $updateShort += $(if ($version.StartsWith('0.')) { $version } else { ($version.Split('.')[0..2] -join '.') }) }
 $changelogShort = @()
-foreach ($version in $changelogVersions) { $changelogShort += (($version.Split('.')[0..2]) -join '.') }
+foreach ($version in $changelogVersions) { $changelogShort += $(if ($version.StartsWith('0.')) { $version } else { ($version.Split('.')[0..2] -join '.') }) }
 foreach ($version in $updateShort) {
     if ($changelogShort -notcontains $version) {
         throw ("updates.dat 的版本 $version 在 CHANGELOG.md 里没有对应 ## 段落")
@@ -368,9 +368,11 @@ Write-Host ("ZIP {0} 个条目  {1:N0} bytes（{2:N1} MB）" -f $zipEntryCount, 
 
 # ---------------- 构建信息 ----------------
 Write-Step '写入构建信息'
-$buildTime = Get-Date -Format 'yyyy/MM/dd HH:mm:ss'
+$buildInstant = [DateTimeOffset]::Now
+$buildTime = $buildInstant.ToString('yyyy/MM/dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
+$buildUtc = $buildInstant.UtcDateTime.ToString('o', [Globalization.CultureInfo]::InvariantCulture)
 $buildInfoPath = Join-Path $GeneratedDir 'build-info.ini'
-[IO.File]::WriteAllLines($buildInfoPath, @("version=$buildVersion", "buildTime=$buildTime"), (New-Object Text.UTF8Encoding($false)))
+[IO.File]::WriteAllLines($buildInfoPath, @("version=$buildVersion", "buildTime=$buildTime", "buildUtc=$buildUtc"), (New-Object Text.UTF8Encoding($false)))
 Write-Host ("BUILD {0} · {1}" -f $buildVersion, $buildTime)
 
 # ---------------- 编译 ----------------

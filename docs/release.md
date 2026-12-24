@@ -43,7 +43,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build/build.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File build/pack.ps1
 
 # 3) 从 CHANGELOG.md 抽取本版说明 → out/release-notes.md
-powershell -NoProfile -ExecutionPolicy Bypass -File build/release-notes.ps1 -Tag v3.9.13
+powershell -NoProfile -ExecutionPolicy Bypass -File build/release-notes.ps1 -Tag v0.3.9.13
 
 # 4) 生成 Release 用的 SHA-256 附件（与 CI 一致的两空格格式）
 $hash = (Get-FileHash 'out/WTSkinManager.exe' -Algorithm SHA256).Hash.ToLower()
@@ -51,7 +51,7 @@ $hash = (Get-FileHash 'out/WTSkinManager.exe' -Algorithm SHA256).Hash.ToLower()
 
 # 5) 提交并只推 origin（GitHub）
 git add -A
-git commit -m "release: v3.9.13"
+git commit -m "release: v0.3.9.13"
 git push origin main
 ```
 
@@ -61,11 +61,11 @@ git push origin main
 
 ```powershell
 # 需要已登录的 GitHub CLI（gh auth login）；Release 附件就三个文件
-gh release create v3.9.13 `
+gh release create v0.3.9.13 `
   "out/WTSkinManager.exe" `
   "out/WTSkinManager.exe.sha256" `
   "out/release-notes.md" `
-  --title "WTSkinManager v3.9.13" `
+  --title "WTSkinManager v0.3.9.13" `
   --notes-file "out/release-notes.md"
 ```
 
@@ -76,7 +76,7 @@ gh release create v3.9.13 `
 - `out/release-notes.md` 由 `build/release-notes.ps1` 从 `CHANGELOG.md` 生成，末尾自带
   `WTSkinManager.exe.sha256` 的校验说明。
 
-> 另一条等价路径：打 tag（`git tag v3.9.13 && git push origin v3.9.13`）会触发
+> 另一条等价路径：打 tag（`git tag v0.3.9.13 && git push origin v0.3.9.13`）会触发
 > `.github/workflows/build.yml` 里的 GitHub Actions 构建并创建 Release。两条路径都只作用于
 > GitHub，工作流里没有任何 Gitee 步骤。
 

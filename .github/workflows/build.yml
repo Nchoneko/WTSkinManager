@@ -3,7 +3,8 @@ name: build
 on:
   push:
     branches: [ main ]
-    tags: [ 'v*' ]
+    # v3.9.36 uses the locally verified release assets. Subsequent tags use v0.x.x.x.
+    tags: [ 'v0.*' ]
   pull_request:
   workflow_dispatch:
 

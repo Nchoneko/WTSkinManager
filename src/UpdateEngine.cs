@@ -363,6 +363,14 @@ namespace WtSkin
                     InstallLog.Write("清理临时备份目录失败（可手动删除）：" + cleanError.Message);
                 }
 
+                try
+                {
+                    var cached = UpdateService.ReadCache();
+                    if (cached != null && result.NewVersion.IsSame(SemVer.ParseOrUnknown(cached.LatestVersion)) &&
+                        string.Equals(cached.Sha256, result.ExeSha256, StringComparison.OrdinalIgnoreCase))
+                        ReleaseDates.Record(full, result.NewVersion.ToDisplay(), cached.PublishedAt, result.ExeSha256);
+                }
+                catch (Exception ex) { InstallLog.Write("Release date: " + ex.Message); }
                 watch.Stop();
                 result.ElapsedMs = watch.ElapsedMilliseconds;
                 InstallLog.Write("完成：v" + (result.OldVersion == null ? "未知" : result.OldVersion.ToDisplay()) +

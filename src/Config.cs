@@ -21,7 +21,10 @@ namespace WtSkin
         public static string AgreementVersion = "";
         public static int ThemeIndex = 0;
         public static int ZoomPercent = 100;
-        public static bool Animations = false;
+        // 旧版始终写入 Animations=0，独立保存首次开放的用户选项。
+        public static bool Animations = true;
+        public static bool CheckVoiceConfig = true;
+        public static string VoicePromptedFor = "";
         /// <summary>开发模式：把窗口尺寸/状态变化写入日志，用于排查缩放与恢复问题。</summary>
         public static bool DebugLayout = false;
         public static string AllowedExt = ".dds,.blk,.tga";
@@ -215,7 +218,13 @@ namespace WtSkin
                                 ZoomPercent = zoom;
                             }
                             break;
-                        case "animations":
+                        case "checkvoiceconfig":
+                            CheckVoiceConfig = value != "0";
+                            break;
+                        case "voicepromptedfor":
+                            VoicePromptedFor = value;
+                            break;
+                        case "motionenabled":
                             Animations = value != "0";
                             break;
                         case "debuglayout":
@@ -295,8 +304,10 @@ namespace WtSkin
                 sb.AppendLine("AgreementVersion=" + AgreementVersion);
                 sb.AppendLine("Theme=" + ThemeIndex);
                 sb.AppendLine("Zoom=" + ZoomPercent);
-                sb.AppendLine("Animations=" + (Animations ? "1" : "0"));
-            sb.AppendLine("DebugLayout=" + (DebugLayout ? "1" : "0"));
+                sb.AppendLine("MotionEnabled=" + (Animations ? "1" : "0"));
+                sb.AppendLine("CheckVoiceConfig=" + (CheckVoiceConfig ? "1" : "0"));
+                sb.AppendLine("VoicePromptedFor=" + VoicePromptedFor);
+                sb.AppendLine("DebugLayout=" + (DebugLayout ? "1" : "0"));
                 sb.AppendLine("AllowedExt=" + AllowedExt);
                 sb.AppendLine("WarnExt=" + WarnExt);
                 sb.AppendLine("IllegalExt=" + IllegalExt);

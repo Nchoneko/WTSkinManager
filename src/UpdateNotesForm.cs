@@ -68,27 +68,8 @@ namespace WtSkin
 
         protected override void OnMouseWheel(MouseEventArgs e)
         {
-            Panel panel = Parent as Panel;
-            if (panel != null && panel.VerticalScroll != null)
-            {
-                int max = panel.VerticalScroll.Maximum - panel.ClientSize.Height;
-                if (max < 0)
-                {
-                    max = 0;
-                }
-                int y = -panel.AutoScrollPosition.Y - e.Delta;
-                if (y < 0)
-                {
-                    y = 0;
-                }
-                if (y > max)
-                {
-                    y = max;
-                }
-                panel.AutoScrollPosition = new Point(0, y);
-                ((HandledMouseEventArgs)e).Handled = true;
-                return;
-            }
+            BufferedPanel panel = Parent as BufferedPanel;
+            if (panel != null && panel.ScrollWheel(e)) return;
             base.OnMouseWheel(e);
         }
 
@@ -431,7 +412,10 @@ namespace WtSkin
             SemVer from;
             bool fromKnown = SemVer.TryParse(fromText, out from) && from != null && !from.IsUnknown;
             bool same = fromKnown && from.IsSame(to);
-            bool downgrade = fromKnown && from.CompareTo(to) > 0;
+            var history = ReleaseLog.All;
+            int fromIndex = history.IndexOf(ReleaseLog.Find(from));
+            int toIndex = history.IndexOf(ReleaseLog.Find(to));
+            bool downgrade = fromKnown && fromIndex >= 0 && toIndex >= 0 && fromIndex < toIndex;
             bool truncated;
             List<ReleaseNote> notes = ReleaseLog.Range(fromKnown ? from : null, to, out truncated);
             string title = TitleFor(fresh, from, to, fromKnown);

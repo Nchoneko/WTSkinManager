@@ -715,13 +715,12 @@ namespace WtSkin
     /// 右栏涂装列表的一行：勾选框 + 涂装文件夹名 + 占用大小 + 打开文件夹按钮。
     /// 旧结构行没有勾选框，显示「这是载具目录本身，请在外部处理」。
     /// </summary>
-    internal sealed class ManagerSkinRow : Control
+    internal sealed class ManagerSkinRow : MotionControl
     {
         private const int Pad = 8;
         private const int CheckSize = 18;
         private const int CheckHit = 28;
 
-        private bool _hover;
         private bool _checkHot;
         private readonly FlatButton _open;
 
@@ -752,7 +751,7 @@ namespace WtSkin
             {
                 return;
             }
-            Color color = _hover ? Ui.PanelHover : (Focused ? Ui.PanelActive : Ui.CardBg);
+            Color color = SurfaceColor(Focused ? Ui.PanelActive : Ui.CardBg);
             if (_open.BackColor != color)
             {
                 _open.BackColor = color;
@@ -808,17 +807,8 @@ namespace WtSkin
             Invalidate();
         }
 
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            _hover = true;
-            SyncOpenBackColor();
-            Invalidate();
-            base.OnMouseEnter(e);
-        }
-
         protected override void OnMouseLeave(EventArgs e)
         {
-            _hover = false;
             _checkHot = false;
             SyncOpenBackColor();
             Invalidate();
@@ -901,14 +891,7 @@ namespace WtSkin
             Graphics g = e.Graphics;
             Ui.Smooth(g);
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
-            if (_hover)
-            {
-                Ui.FillRound(g, r, Ui.S(6), Ui.PanelHover);
-            }
-            else if (Focused)
-            {
-                Ui.FillRound(g, r, Ui.S(6), Ui.PanelActive);
-            }
+            Ui.FillRound(g, r, Ui.S(6), SurfaceColor(Focused ? Ui.PanelActive : Ui.CardBg));
 
             bool legacy = Item != null && Item.Legacy;
             int textX = Ui.S(Pad);

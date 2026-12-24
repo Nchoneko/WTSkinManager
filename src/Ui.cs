@@ -300,20 +300,24 @@ namespace WtSkin
         // 描边与动效
         public const float Border = 1f;
         public const float FocusRing = 2f;
-        public const int MotionMs = 140;
-        public const int PanelMotionMs = 170;
+        public const int MotionMs = 155;
+        public const int PanelMotionMs = 205;
     }
 
     /// <summary>主题、缩放、字体和绘图小工具。</summary>
     internal static class Ui
     {
         public static Palette T = Palettes.All[0];
-        public static bool Animations = true;
-        /// <summary>
-        /// 颜色/描边微过渡（hover/focus/面板切换）。只改变颜色与透明度，
-        /// 不移动控件，也不改动窗口整体透明度，因此不受“关闭界面动画”开关影响。
-        /// </summary>
-        public static bool Motion = true;
+        public static bool Animations { get; private set; }
+
+        [DllImport("user32.dll")]
+        private static extern bool SystemParametersInfo(uint action, uint param, ref bool value, uint winIni);
+
+        public static void RefreshMotion()
+        {
+            bool enabled = true;
+            Animations = Config.Animations && (!SystemParametersInfo(0x1042, 0, ref enabled, 0) || enabled);
+        }
 
         private static float _scale = 1f;
         private static Font _title;
@@ -645,68 +649,6 @@ namespace WtSkin
                 (int)(a.B + (b.B - a.B) * t));
         }
 
-        /// <summary>窗口淡入，关闭动画时直接显示。</summary>
-        public static void FadeIn(Form form)
-        {
-            if (!Animations)
-            {
-                form.Opacity = 1;
-                Native.RemoveLayered(form);
-                return;
-            }
-            form.Opacity = 0.3;
-            Timer timer = new Timer();
-            timer.Interval = 16;
-            DateTime start = DateTime.UtcNow;
-            timer.Tick += delegate
-            {
-                double t = (DateTime.UtcNow - start).TotalMilliseconds / 190.0;
-                if (t >= 1 || form.IsDisposed)
-                {
-                    if (!form.IsDisposed)
-                    {
-                        form.Opacity = 1;
-                        Native.RemoveLayered(form);
-                    }
-                    timer.Stop();
-                    timer.Dispose();
-                    return;
-                }
-                form.Opacity = 0.3 + 0.7 * t;
-            };
-            timer.Start();
-        }
-
-        /// <summary>对话框用滑入动画（不改变窗口透明度，避免残影）。</summary>
-        public static void SlideIn(Form form)
-        {
-            if (!Animations)
-            {
-                return;
-            }
-            int targetTop = form.Top;
-            int startTop = targetTop + S(10);
-            form.Top = startTop;
-            Timer timer = new Timer();
-            timer.Interval = 16;
-            DateTime start = DateTime.UtcNow;
-            timer.Tick += delegate
-            {
-                double t = (DateTime.UtcNow - start).TotalMilliseconds / 160.0;
-                if (t >= 1 || form.IsDisposed)
-                {
-                    if (!form.IsDisposed)
-                    {
-                        form.Top = targetTop;
-                    }
-                    timer.Stop();
-                    timer.Dispose();
-                    return;
-                }
-                form.Top = startTop - (int)((startTop - targetTop) * t);
-            };
-            timer.Start();
-        }
     }
 
     /// <summary>少量 Win32 调用：暗色标题栏。</summary>
@@ -772,22 +714,27 @@ namespace WtSkin
 
         [DllImport("user32.dll")]
         public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
-        [DllImport("dwmapi.dll")]
-        private static extern int DwmFlush();
         [DllImport("user32.dll")]
         private static extern bool RedrawWindow(IntPtr hWnd, IntPtr rect, IntPtr region, uint flags);
 
-        /// <summary>等待 DWM 完成一次合成，避免缩放时窗口尺寸已变、画面还没跟上。</summary>
-        public static void FlushComposition()
+        [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+        private static extern IntPtr SendWindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+
+        // 交给系统的移动/缩放循环保留完整客户区。仅在结束时同步提交一次子窗口重绘。
+        public static void DragWindow(Form form, Control source, int edge = 0)
         {
-            try
-            {
-                DwmFlush();
-            }
-            catch
-            {
-            }
+            if (!form.IsHandleCreated || form.IsDisposed) return;
+            Point p = Cursor.Position;
+            source.Capture = false;
+            IntPtr position = new IntPtr(unchecked((p.X & 0xffff) | (p.Y << 16)));
+            if (edge == 0)
+                SendWindowMessage(form.Handle, 0x00A1, new IntPtr(2), position); // WM_NCLBUTTONDOWN, HTCAPTION
+            else
+                SendWindowMessage(form.Handle, 0x0112, new IntPtr(0xF000 | edge), position); // SC_SIZE | WMSZ_*
+            if (form.IsHandleCreated && form.Visible && !form.IsDisposed)
+                RedrawWindow(form.Handle, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0020 | 0x0080 | 0x0100);
         }
+
         [StructLayout(LayoutKind.Sequential)]
         public struct MONITORINFO
         {
@@ -827,70 +774,6 @@ namespace WtSkin
             return Screen.FromHandle(hwnd).WorkingArea;
         }
 
-        [DllImport("user32.dll")]
-        public static extern int GetWindowLong(IntPtr hWnd, int index);
-        [DllImport("user32.dll")]
-        public static extern int SetWindowLong(IntPtr hWnd, int index, int value);
-
-        /// <summary>
-        /// 去掉 WS_EX_LAYERED。窗口用 Opacity 做过淡入后会被打上分层窗口样式，
-        /// 无边框窗口在这种状态下拖动会出现残影/拖影，淡入结束后必须移除。
-        /// </summary>
-        /// <summary>拖动时移动窗口：SWP_NOCOPYBITS 不复制旧像素，强制重绘，避免拖影。</summary>
-        /// <summary>拖动边角缩放：同样禁止复制旧像素，避免缩放时出现拖影。</summary>
-        public static void ResizeWindowNoCopy(Form form, Rectangle bounds)
-        {
-            if (form == null || !form.IsHandleCreated)
-            {
-                return;
-            }
-            try
-            {
-                // SWP_NOREDRAW：先把尺寸改完，再一次性擦除并重绘整窗（含子控件），
-                // 避免系统在尺寸未定稿时逐块复制旧像素，留下条状拖影。
-                SetWindowPos(form.Handle, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height,
-                             0x0004 | 0x0010);
-                RedrawWindow(form.Handle, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0004 | 0x0080 | 0x0100 | 0x0200);
-            }
-            catch
-            {
-            }
-        }
-
-        public static void MoveWindowNoCopy(Form form, int x, int y)
-        {
-            if (form == null || !form.IsHandleCreated)
-            {
-                return;
-            }
-            try
-            {
-                SetWindowPos(form.Handle, IntPtr.Zero, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010 | 0x0100);
-            }
-            catch
-            {
-            }
-        }
-
-        public static void RemoveLayered(Form form)
-        {
-            if (form == null || !form.IsHandleCreated)
-            {
-                return;
-            }
-            try
-            {
-                int ex = GetWindowLong(form.Handle, -20);
-                if ((ex & 0x00080000) != 0)
-                {
-                    SetWindowLong(form.Handle, -20, ex & ~0x00080000);
-                    form.Refresh();
-                }
-            }
-            catch
-            {
-            }
-        }
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr hWnd);
         [DllImport("user32.dll")]
@@ -973,15 +856,13 @@ namespace WtSkin
     }
 
     /// <summary>盖住系统浅色滚动条，画一条与主题一致的细滚动条。</summary>
-    internal class ScrollCover : Control
+    internal class ScrollCover : MotionControl
     {
-        private readonly ScrollableControl _target;
+        private readonly BufferedPanel _target;
         private bool _dragging;
         private int _dragStartY;
         private int _dragStartValue;
-        private bool _hover;
-
-        public ScrollCover(ScrollableControl target)
+        public ScrollCover(BufferedPanel target)
         {
             _target = target;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
@@ -1038,27 +919,14 @@ namespace WtSkin
             }
             int y = (int)((Height - thumb) * ratio);
             Rectangle bar = new Rectangle(Ui.S(3), y, Math.Max(2, Width - Ui.S(6)), thumb);
-            Ui.FillRound(g, bar, bar.Width / 2, _hover || _dragging ? Ui.TextDim : Ui.Line);
-        }
-
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            _hover = true;
-            Invalidate();
-            base.OnMouseEnter(e);
-        }
-
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            _hover = false;
-            Invalidate();
-            base.OnMouseLeave(e);
+            Ui.FillRound(g, bar, bar.Width / 2, Ui.Mix(Ui.Line, Ui.TextDim, _dragging ? 1 : HoverAmount));
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
             if (e.Button == MouseButtons.Left)
             {
+                _target.StopScroll();
                 _dragging = true;
                 _dragStartY = e.Y;
                 _dragStartValue = _target.VerticalScroll.Value;
@@ -1073,7 +941,7 @@ namespace WtSkin
             {
                 int thumb = ThumbHeight();
                 int span = Math.Max(1, Height - thumb);
-                int maximum = _target.VerticalScroll.Maximum - _target.VerticalScroll.LargeChange;
+                int maximum = _target.VerticalScroll.Maximum - _target.VerticalScroll.LargeChange + 1;
                 if (maximum > 0 && span > 0)
                 {
                     int value = _dragStartValue + (int)((double)(e.Y - _dragStartY) * maximum / span);
@@ -1085,11 +953,21 @@ namespace WtSkin
                     {
                         value = maximum;
                     }
-                    _target.VerticalScroll.Value = value;
-                    _target.PerformLayout();
+                    _target.ScrollToY(value);
                 }
             }
             base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            if (!_target.ScrollWheel(e)) base.OnMouseWheel(e);
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            if (!Capture) { _dragging = false; Invalidate(); }
+            base.OnMouseCaptureChanged(e);
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -1103,105 +981,44 @@ namespace WtSkin
     /// <summary>双缓冲面板，拖动窗口大小时减少闪烁和残影。</summary>
     internal class BufferedPanel : Panel
     {
+        private WheelMotion wheel;
+
         public BufferedPanel()
         {
             DoubleBuffered = true;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
         }
-    }
 
-    /// <summary>
-    /// 控件内的颜色过渡（120~160ms）。只插值颜色，不移动控件，不改变窗口透明度。
-    /// </summary>
-    internal sealed class Tween
-    {
-        private readonly Control _owner;
-        private readonly Timer _timer;
-        private DateTime _start;
-        private float _from;
-        private float _to;
-        private int _duration;
-        public float Value;
-
-        public Tween(Control owner, float value)
+        internal bool ScrollWheel(MouseEventArgs e)
         {
-            _owner = owner;
-            Value = value;
-            _timer = new Timer();
-            _timer.Interval = 16;
-            _timer.Tick += delegate { Step(); };
+            if (!AutoScroll) return false;
+            if (wheel == null) wheel = new WheelMotion(this, OnScroll);
+            return wheel.Wheel(e);
         }
 
-        public bool Running
+        internal bool WheelFrame { get { return wheel != null && wheel.Applying; } }
+
+        internal void ScrollToY(int value)
         {
-            get { return _timer.Enabled; }
+            StopScroll();
+            int old = -AutoScrollPosition.Y;
+            AutoScrollPosition = new Point(-AutoScrollPosition.X, value);
+            if (old != -AutoScrollPosition.Y)
+                OnScroll(new ScrollEventArgs(ScrollEventType.ThumbTrack, old, -AutoScrollPosition.Y, ScrollOrientation.VerticalScroll));
         }
 
-        public void To(float target, int durationMs)
-        {
-            if (Math.Abs(target - Value) < 0.001f)
-            {
-                return;
-            }
-            if (!Ui.Motion || _owner == null || !_owner.IsHandleCreated)
-            {
-                Value = target;
-                if (_owner != null)
-                {
-                    _owner.Invalidate();
-                }
-                return;
-            }
-            _from = Value;
-            _to = target;
-            _duration = Math.Max(1, durationMs);
-            _start = DateTime.UtcNow;
-            _timer.Stop();
-            _timer.Start();
-        }
+        internal void StopScroll() { if (wheel != null) wheel.Cancel(); }
 
-        public void Snap(float value)
+        protected override void OnMouseWheel(MouseEventArgs e)
         {
-            _timer.Stop();
-            Value = value;
-            if (_owner != null)
-            {
-                _owner.Invalidate();
-            }
-        }
-
-        private void Step()
-        {
-            double t = (DateTime.UtcNow - _start).TotalMilliseconds / _duration;
-            if (t >= 1)
-            {
-                Value = _to;
-                _timer.Stop();
-            }
-            else
-            {
-                double eased = 1 - Math.Pow(1 - t, 3);
-                Value = _from + (_to - _from) * (float)eased;
-            }
-            if (_owner != null && !_owner.IsDisposed)
-            {
-                _owner.Invalidate();
-            }
-        }
-
-        public void Dispose()
-        {
-            _timer.Stop();
-            _timer.Dispose();
+            if (!ScrollWheel(e)) base.OnMouseWheel(e);
         }
     }
 
     /// <summary>顶部站点入口：第二行的次级/幽灵按钮，图标统一弱化色。</summary>
-    internal class SiteButton : Control
+    internal class SiteButton : MotionControl
     {
         public Bitmap Icon;
-        private readonly Tween _hoverT;
-        private bool _down;
 
         public SiteButton()
         {
@@ -1213,37 +1030,6 @@ namespace WtSkin
             Font = Ui.CardSub;
             Height = Ui.HSecondary;
             TabStop = false;
-            _hoverT = new Tween(this, 0f);
-        }
-
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            base.OnMouseEnter(e);
-            _hoverT.To(1f, Tok.MotionMs);
-        }
-
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            base.OnMouseLeave(e);
-            _down = false;
-            _hoverT.To(0f, Tok.MotionMs);
-        }
-
-        protected override void OnMouseDown(MouseEventArgs e)
-        {
-            if (e.Button == MouseButtons.Left)
-            {
-                _down = true;
-                Invalidate();
-            }
-            base.OnMouseDown(e);
-        }
-
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
-            _down = false;
-            Invalidate();
-            base.OnMouseUp(e);
         }
 
         protected override void OnGotFocus(EventArgs e)
@@ -1284,9 +1070,9 @@ namespace WtSkin
             Graphics g = e.Graphics;
             Ui.Smooth(g);
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
-            float t = _hoverT.Value;
-            Color fill = Ui.Mix(Ui.Page, Ui.PanelHover, _down ? Math.Max(t, 0.7f) : t);
-            Color border = Ui.Mix(Ui.Stroke, Ui.TextWeak, Math.Max(t * 0.45f, _down ? 0.5f : 0f));
+            float t = HoverAmount;
+            Color fill = Ui.Mix(Ui.Page, Ui.PanelHover, Math.Max(t, 0.7f * PressAmount));
+            Color border = Ui.Mix(Ui.Stroke, Ui.TextWeak, Math.Max(t * 0.45f, 0.5f * PressAmount));
             Color text = Ui.Mix(Ui.TextSecondary, Ui.TextPrimary, t);
             Ui.FillRound(g, r, Ui.RButton, fill);
             Ui.DrawRound(g, r, Ui.RButton, border, Ui.BorderWidth);
@@ -1308,24 +1094,13 @@ namespace WtSkin
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
                     TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                _hoverT.Dispose();
-            }
-            base.Dispose(disposing);
-        }
     }
 
     /// <summary>顶部路径选择：状态点 + 路径 + “更改”，与设置按钮同高（38）。</summary>
-    internal class PathChip : Control
+    internal class PathChip : MotionControl
     {
         public bool Valid = true;
         public string PathText = "";
-        private readonly Tween _hoverT;
-        private bool _down;
 
         public PathChip()
         {
@@ -1337,38 +1112,12 @@ namespace WtSkin
             Font = Ui.CardSub;
             Height = Ui.S(38);
             TabStop = true;
-            _hoverT = new Tween(this, 0f);
-        }
-
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            base.OnMouseEnter(e);
-            _hoverT.To(1f, Tok.MotionMs);
-        }
-
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            base.OnMouseLeave(e);
-            _down = false;
-            _hoverT.To(0f, Tok.MotionMs);
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left)
-            {
-                _down = true;
-                Focus();
-                Invalidate();
-            }
+            if (e.Button == MouseButtons.Left) Focus();
             base.OnMouseDown(e);
-        }
-
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
-            _down = false;
-            Invalidate();
-            base.OnMouseUp(e);
         }
 
         protected override void OnGotFocus(EventArgs e)
@@ -1409,8 +1158,8 @@ namespace WtSkin
             Graphics g = e.Graphics;
             Ui.Smooth(g);
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
-            float t = _hoverT.Value;
-            Ui.FillRound(g, r, Ui.RButton, Ui.Mix(_down ? Ui.PanelActive : Ui.Surface, Ui.PanelHover, t));
+            float t = HoverAmount;
+            Ui.FillRound(g, r, Ui.RButton, SurfaceColor(Ui.Surface));
             Ui.DrawRound(g, r, Ui.RButton, Ui.Mix(Ui.Stroke, Ui.TextWeak, t * 0.4f), Ui.BorderWidth);
             using (SolidBrush dot = new SolidBrush(Valid ? Ui.Good : Ui.Bad))
             {
@@ -1431,15 +1180,6 @@ namespace WtSkin
                 Ui.DrawFocus(g, r, Ui.RButton, Ui.TextSecondary);
             }
         }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                _hoverT.Dispose();
-            }
-            base.Dispose(disposing);
-        }
     }
 
     /// <summary>扁平按钮：主按钮 / 次级 / 危险三种外观，36 高，8 圆角，四态 + 焦点描边。</summary>
@@ -1449,7 +1189,13 @@ namespace WtSkin
         private readonly Tween _pressT;
         private bool _primary;
         private bool _danger;
+        internal bool TranslucentDanger;
         private int _radiusPx = Tok.ButtonRadius;
+
+        internal void InvokeAction()
+        {
+            if (Enabled) OnClick(EventArgs.Empty);
+        }
 
         public FlatButton()
         {
@@ -1529,7 +1275,9 @@ namespace WtSkin
             }
             else if (_danger)
             {
-                fill = Ui.Mix(Ui.T.DangerFill, Ui.T.DangerFillHover, h);
+                fill = TranslucentDanger
+                    ? Color.FromArgb(56 + (int)(h * 32 + p * 24), 230, 52, 52)
+                    : Ui.Mix(Ui.T.DangerFill, Ui.T.DangerFillHover, h);
                 border = Ui.T.DangerBorder;
                 text = Ui.T.DangerText;
             }
@@ -1570,7 +1318,7 @@ namespace WtSkin
         {
             if (e.Button == MouseButtons.Left)
             {
-                _pressT.To(1f, 90);
+                _pressT.To(1f, 70);
                 Focus();
             }
             base.OnMouseDown(e);
@@ -1580,6 +1328,12 @@ namespace WtSkin
         {
             _pressT.To(0f, Tok.MotionMs);
             base.OnMouseUp(e);
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            if (!Capture && _pressT != null) _pressT.To(0f, Tok.MotionMs);
+            base.OnMouseCaptureChanged(e);
         }
 
         protected override void OnGotFocus(EventArgs e)
@@ -1647,11 +1401,10 @@ namespace WtSkin
     }
 
     /// <summary>自绘的复选行：一排显示 勾选 / 国旗 / 机名 / 国家 / 状态标签。</summary>
-    internal class CheckRow : Control
+    internal class CheckRow : MotionControl
     {
         private bool _checked = true;
-        private bool _hover;
-        private bool _down;
+        private readonly Tween _mark;
         private string _title = "";
         private string _country = "";
         private string _model = "";
@@ -1666,6 +1419,7 @@ namespace WtSkin
 
         public CheckRow()
         {
+            _mark = new Tween(this, 1);
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
                      ControlStyles.Selectable, true);
@@ -1678,7 +1432,7 @@ namespace WtSkin
         public bool Checked
         {
             get { return _checked; }
-            set { _checked = value; Invalidate(); }
+            set { _checked = value; _mark.To(value ? 1 : 0, Tok.MotionMs); Invalidate(); }
         }
 
         public string Title
@@ -1772,14 +1526,8 @@ namespace WtSkin
             Ui.Smooth(g);
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             Color fill = _highlight ? Ui.Mix(Ui.CardBg, Ui.Accent, 0.16f) : Ui.CardBg;
-            if (_hover)
-            {
-                fill = Ui.Mix(fill, Ui.PanelHover, 0.55f);
-            }
-            if (_down)
-            {
-                fill = Ui.Mix(fill, Ui.Page, 0.2f);
-            }
+            fill = Ui.Mix(fill, Ui.PanelHover, 0.55f * HoverAmount);
+            fill = Ui.Mix(fill, Ui.Page, 0.2f * PressAmount);
             Ui.FillRound(g, r, Ui.RButton, fill);
             if (_highlight)
             {
@@ -1790,10 +1538,11 @@ namespace WtSkin
             int by = (Height - box) / 2;
             // 与左侧高亮条留出间距，避免勾选框压住黄条。
             Rectangle boxRect = new Rectangle(Ui.S(10), by, box, box);
-            if (_checked)
+            if (_mark.Value < 1) Ui.DrawRound(g, boxRect, Ui.S(4), Ui.Mix(Ui.Stroke, Ui.Accent, _mark.Value), Ui.BorderWidth);
+            if (_mark.Value > 0)
             {
-                Ui.FillRound(g, boxRect, Ui.S(4), Ui.Accent);
-                using (Pen pen = new Pen(Ui.T.CheckMark, Math.Max(1.6f, Ui.Scale * 1.8f)))
+                Ui.FillRound(g, boxRect, Ui.S(4), Ui.Mix(fill, Ui.Accent, _mark.Value));
+                using (Pen pen = new Pen(Ui.Mix(fill, Ui.T.CheckMark, _mark.Value), Math.Max(1.6f, Ui.Scale * 1.8f)))
                 {
                     pen.StartCap = LineCap.Round;
                     pen.EndCap = LineCap.Round;
@@ -1803,10 +1552,6 @@ namespace WtSkin
                         new Point(boxRect.X + box * 4 / 5, boxRect.Y + box / 4)
                     });
                 }
-            }
-            else
-            {
-                Ui.DrawRound(g, boxRect, Ui.S(4), Ui.Stroke, Ui.BorderWidth);
             }
 
             int titleX = boxRect.Right + Ui.S(11);
@@ -1913,42 +1658,9 @@ namespace WtSkin
             base.OnKeyDown(e);
         }
 
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            _hover = true;
-            Invalidate();
-            base.OnMouseEnter(e);
-        }
-
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            _hover = false;
-            _down = false;
-            Invalidate();
-            base.OnMouseLeave(e);
-        }
-
-        protected override void OnMouseDown(MouseEventArgs e)
-        {
-            if (e.Button == MouseButtons.Left)
-            {
-                _down = true;
-                Invalidate();
-            }
-            base.OnMouseDown(e);
-        }
-
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
-            _down = false;
-            Invalidate();
-            base.OnMouseUp(e);
-        }
-
         protected override void OnClick(EventArgs e)
         {
-            _checked = !_checked;
-            Invalidate();
+            Checked = !Checked;
             base.OnClick(e);
         }
     }
@@ -1978,9 +1690,7 @@ namespace WtSkin
         private Bitmap _icon;
         public string UnitId;
 
-        private Timer _timer;
-        private int _targetTop;
-        private int _hideToken;
+        private readonly Tween _fade;
 
         // 设计尺寸（96DPI 逻辑像素），绘制时统一 Ui.S
         private const int Pad = 14;
@@ -1994,6 +1704,11 @@ namespace WtSkin
 
         public DetailCard()
         {
+            _fade = new Tween(this, 0, delegate(float t)
+            {
+                Opacity = t;
+                if (t == 0 && Visible) Hide();
+            });
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
@@ -2146,13 +1861,6 @@ namespace WtSkin
 
         public void ShowAt(Point anchor, Rectangle bounds)
         {
-            _hideToken++;
-            if (_timer != null)
-            {
-                _timer.Stop();
-                _timer.Dispose();
-                _timer = null;
-            }
             Size size = MeasureCard();
             int x = anchor.X;
             int y = anchor.Y;
@@ -2178,110 +1886,21 @@ namespace WtSkin
                 Region = new Region(path);
             }
             Location = new Point(x, y);
-            _targetTop = y;
-
             if (!Visible)
             {
-                Opacity = 0;
-                Top = y + Ui.S(6);
+                Opacity = Ui.Animations ? 0 : 1;
                 Show();
             }
-            else
-            {
-                Opacity = 1;
-                Top = y;
-            }
             BringToFront();
-            StartAnimation();
-        }
-
-        private void StartAnimation()
-        {
-            if (!Ui.Animations)
-            {
-                Opacity = 1;
-                Top = _targetTop;
-                Invalidate();
-                return;
-            }
-            if (_timer != null)
-            {
-                _timer.Stop();
-                _timer.Dispose();
-            }
-            _timer = new Timer();
-            _timer.Interval = 16;
-            DateTime start = DateTime.UtcNow;
-            int startTop = Top;
-            _timer.Tick += delegate
-            {
-                double t = (DateTime.UtcNow - start).TotalMilliseconds / 170.0;
-                if (t >= 1 || IsDisposed)
-                {
-                    if (!IsDisposed)
-                    {
-                        Opacity = 1;
-                        Top = _targetTop;
-                        Invalidate();
-                    }
-                    _timer.Stop();
-                    _timer.Dispose();
-                    _timer = null;
-                    return;
-                }
-                Opacity = Math.Min(1.0, t * 1.6);
-                Top = startTop + (int)((_targetTop - startTop) * t);
-            };
-            _timer.Start();
+            Invalidate();
+            _fade.To(1, Tok.MotionMs);
         }
 
         public void HideCard()
         {
-            if (!Visible)
-            {
-                return;
-            }
-            if (_timer != null)
-            {
-                _timer.Stop();
-                _timer.Dispose();
-                _timer = null;
-            }
-            if (!Ui.Animations)
-            {
-                Hide();
-                return;
-            }
-            Timer fade = new Timer();
-            fade.Interval = 16;
-            DateTime start = DateTime.UtcNow;
-            double startOpacity = Opacity;
-            int startTop = Top;
-            int token = ++_hideToken;
-            fade.Tick += delegate
-            {
-                if (token != _hideToken)
-                {
-                    fade.Stop();
-                    fade.Dispose();
-                    return;
-                }
-                double t = (DateTime.UtcNow - start).TotalMilliseconds / 130.0;
-                if (t >= 1 || IsDisposed)
-                {
-                    fade.Stop();
-                    fade.Dispose();
-                    if (!IsDisposed)
-                    {
-                        Hide();
-                        Opacity = 1;
-                    }
-                    return;
-                }
-                Opacity = Math.Max(0, startOpacity * (1 - t));
-                Top = startTop - (int)(Ui.S(4) * t);
-            };
-            fade.Start();
+            if (!Visible) return;
+            _fade.To(0, 125);
+            if (_fade.Value == 0) Hide();
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -2442,12 +2061,10 @@ namespace WtSkin
     /// 语言切换按钮：整块可点；文案「语言 / Language：中文 English」，
     /// 当前语言用主题色圆角高亮（底色 = 主题色低透明，文字 = 主题色）。
     /// </summary>
-    internal class LanguageToggle : Control
+    internal class LanguageToggle : MotionControl
     {
         public event EventHandler Toggled;
         public bool Compact;
-        private bool _hover;
-        private bool _down;
 
         public LanguageToggle()
         {
@@ -2478,13 +2095,8 @@ namespace WtSkin
             return w + pad;
         }
 
-        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { _hover = false; _down = false; Invalidate(); base.OnMouseLeave(e); }
-        protected override void OnMouseDown(MouseEventArgs e) { _down = true; Invalidate(); base.OnMouseDown(e); }
         protected override void OnMouseUp(MouseEventArgs e)
         {
-            _down = false;
-            Invalidate();
             if (e.Button == MouseButtons.Left && ClientRectangle.Contains(e.Location) && Toggled != null)
             {
                 Toggled(this, EventArgs.Empty);
@@ -2497,9 +2109,9 @@ namespace WtSkin
             Graphics g = e.Graphics;
             Ui.Smooth(g);
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
-            Color fill = _down ? Ui.PanelActive : (_hover ? Ui.PanelHover : Ui.Panel);
+            Color fill = SurfaceColor(Ui.Panel);
             Ui.FillRound(g, r, Ui.S(10), fill);
-            Ui.DrawRound(g, r, Ui.S(10), _hover ? Ui.Accent : Ui.Stroke, Ui.BorderWidth);
+            Ui.DrawRound(g, r, Ui.S(10), Ui.Mix(Ui.Stroke, Ui.Accent, HoverAmount), Ui.BorderWidth);
 
             bool en = Lang.English;
             int pad = Ui.S(10);
@@ -2546,6 +2158,7 @@ namespace WtSkin
     internal class DropZone : Control
     {
         private bool _hot;
+        private readonly Tween _dragLight;
         private bool _hover;
         private string _main = "";
         private string _sub = "";
@@ -2555,6 +2168,7 @@ namespace WtSkin
 
         public DropZone()
         {
+            _dragLight = new Tween(this, 0);
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
                      ControlStyles.Selectable, true);
@@ -2587,6 +2201,7 @@ namespace WtSkin
                 if (_hot != value)
                 {
                     _hot = value;
+                    _dragLight.To(value ? 1 : 0, Tok.MotionMs);
                     Invalidate();
                 }
             }
@@ -2705,12 +2320,9 @@ namespace WtSkin
             Ui.Smooth(g);
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             float t = _hoverT.Value;
-            Color fill = _hot
-                ? Ui.Mix(Ui.Surface, Ui.Accent, 0.08f)
-                : Ui.Mix(Ui.Surface, Ui.PanelHover, t * 0.65f);
-            Color border = _hot ? Ui.Accent : Ui.Mix(Ui.Stroke, Ui.TextWeak, t * 0.35f);
-            Ui.FillRound(g, r, Ui.RCard, fill);
-
+            Color fill = Ui.Mix(Ui.Mix(Ui.Surface, Ui.PanelHover, t * 0.65f),
+                                Ui.Mix(Ui.Surface, Ui.Accent, 0.08f), _dragLight.Value);
+            Color border = Ui.Mix(Ui.Mix(Ui.Stroke, Ui.TextWeak, t * 0.35f), Ui.Accent, _dragLight.Value);
             bool dashed = !_hover && !_hot;
             using (GraphicsPath path = Ui.Round(r, Ui.RCard))
             using (Pen pen = new Pen(border, Ui.Hairline))
@@ -2748,7 +2360,7 @@ namespace WtSkin
             Rectangle iconRect = new Rectangle(iconX, blockTop, icon, icon);
             Ui.FillRound(g, iconRect, Ui.RCard, Ui.Mix(Ui.PanelHover, Ui.Card, 0.45f));
             Ui.DrawRound(g, iconRect, Ui.RCard, Ui.Mix(Ui.StrokeSoft, Ui.Stroke, t), Ui.BorderWidth);
-            DrawDropGlyph(g, iconRect, _hot ? Ui.Accent : Ui.Mix(Ui.TextWeak, Ui.TextSecondary, t));
+            DrawDropGlyph(g, iconRect, Ui.Mix(Ui.Mix(Ui.TextWeak, Ui.TextSecondary, t), Ui.Accent, _dragLight.Value));
 
             Font mainFont = Ui.CardTitle;
             Font subFont = Ui.Body;
@@ -2772,7 +2384,7 @@ namespace WtSkin
             int iy = (Height - icon) / 2;
             Rectangle iconRect = new Rectangle(ix, iy, icon, icon);
             Ui.FillRound(g, iconRect, Ui.RButton, Ui.Mix(Ui.PanelHover, Ui.Card, 0.35f));
-            DrawDropGlyph(g, iconRect, _hot ? Ui.Accent : Ui.Mix(Ui.TextWeak, Ui.TextSecondary, t));
+            DrawDropGlyph(g, iconRect, Ui.Mix(Ui.Mix(Ui.TextWeak, Ui.TextSecondary, t), Ui.Accent, _dragLight.Value));
 
             int textX = iconRect.Right + Ui.Sp16;
             Rectangle mainRect = new Rectangle(textX, 0, Math.Max(Ui.S(20), Width - textX - Ui.Sp16), Height);
@@ -2810,15 +2422,6 @@ namespace WtSkin
                 g.DrawLine(pen, cx + tray, trayY, cx + tray, trayY + Ui.S(5));
                 g.DrawLine(pen, cx - tray, trayY + Ui.S(5), cx + tray, trayY + Ui.S(5));
             }
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                _hoverT.Dispose();
-            }
-            base.Dispose(disposing);
         }
     }
 }

@@ -337,6 +337,7 @@ namespace WtSkin
         }
 
         private readonly string _versionText;
+        private readonly string _publishedAt;
         private readonly string _primaryUrl;
         private readonly string _sha256;
         private readonly string _sha256Url;
@@ -356,9 +357,10 @@ namespace WtSkin
         private DownloadPhase _lastReportPhase = DownloadPhase.Idle;
 
         public UpdateDownloader(string versionText, string primaryUrl, string sha256, string sha256Url,
-                                long expectedSize, Action<DownloadProgress> report, Action<DownloadResult> done)
+                                long expectedSize, Action<DownloadProgress> report, Action<DownloadResult> done, string publishedAt = "")
         {
             _versionText = versionText ?? "";
+            _publishedAt = publishedAt ?? "";
             _primaryUrl = primaryUrl ?? "";
             _sha256 = sha256 ?? "";
             _sha256Url = sha256Url ?? "";
@@ -451,7 +453,7 @@ namespace WtSkin
         }
 
         /// <summary>写入就绪标记（下载器在 .part 改名后调用）。</summary>
-        public static void WriteReady(string versionText, string sha256, long size)
+        public static void WriteReady(string versionText, string sha256, long size, string publishedAt = "")
         {
             try
             {
@@ -460,6 +462,7 @@ namespace WtSkin
                 StringBuilder sb = new StringBuilder();
                 sb.AppendLine("# 应用内更新：已下载并通过 SHA-256 校验");
                 sb.AppendLine("version=" + (versionText ?? ""));
+                sb.AppendLine("publishedAt=" + publishedAt);
                 sb.AppendLine("sha256=" + (sha256 ?? ""));
                 sb.AppendLine("size=" + size.ToString(CultureInfo.InvariantCulture));
                 sb.AppendLine("time=" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
@@ -976,7 +979,7 @@ namespace WtSkin
             {
                 throw new IOException("无法完成下载文件改名：" + ex.Message);
             }
-            WriteReady(_versionText, actual, actualSize);
+            WriteReady(_versionText, actual, actualSize, _publishedAt);
 
             DownloadProgress done = new DownloadProgress();
             done.Phase = DownloadPhase.Completed;

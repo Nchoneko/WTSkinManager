@@ -223,7 +223,7 @@ namespace WtSkin
             }
             StringBuilder sb = new StringBuilder();
             sb.Append(Major).Append('.').Append(Minor).Append('.').Append(Patch);
-            if (Revision > 0)
+            if (Revision > 0 || (Major == 0 && Raw.TrimStart('v', 'V').Split('.').Length == 4))
             {
                 sb.Append('.').Append(Revision);
             }

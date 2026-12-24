@@ -43,6 +43,16 @@ namespace WtSkin
         private bool _rebuilding;
         private bool _updating;
         private int _lastGridWidth;
+        private List<InstalledSkin> _filtered = new List<InstalledSkin>();
+        private Label _empty;
+        private bool _gridPending;
+        private int _firstCard = -1;
+        private int _columns;
+        private int _cardWidth;
+        private int _rowStep;
+        private Tween _detailReveal;
+        private bool _revealPending;
+        private readonly System.Windows.Forms.Timer _resizeTimer = new System.Windows.Forms.Timer();
 
         // ---- 右栏：当前载具的已安装涂装列表 ----
         private BufferedPanel _detail;
@@ -63,8 +73,10 @@ namespace WtSkin
         private ManagerLibrary _library;
         private int _detailSortMode;
         private int _measureGeneration = -1;
-        private System.Windows.Forms.Timer _visibilityTimer;
-        private bool _wasHidden;
+        private readonly System.Windows.Forms.Timer _searchTimer = new System.Windows.Forms.Timer();
+        private bool _dirty = true;
+        private FlatButton _more;
+        private readonly List<FlatButton> _overflow = new List<FlatButton>();
 
         public ManagerForm()
             : base(Lang.T("涂装管理", "Skin Manager"), 1320, 860)
@@ -74,56 +86,31 @@ namespace WtSkin
             BuildToolbar();
             BuildGrid();
             BuildDetailPanel();
-            Shown += delegate { Reload(); };
+            Shown += delegate { if (!ChromeHidden) RefreshIfNeeded(); };
             Resize += delegate { LayoutManager(); };
-            _visibilityTimer = new System.Windows.Forms.Timer();
-            _visibilityTimer.Interval = 1500;
-            _visibilityTimer.Tick += delegate { CheckVisibilityRefresh(); };
-            _visibilityTimer.Start();
+            _resizeTimer.Interval = 60;
+            _resizeTimer.Tick += delegate { _resizeTimer.Stop(); LayoutGrid(); };
+            _searchTimer.Interval = 120;
+            _searchTimer.Tick += delegate { _searchTimer.Stop(); RebuildGrid(); };
             LayoutManager();
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && _visibilityTimer != null)
+            if (disposing)
             {
-                _visibilityTimer.Stop();
-                _visibilityTimer.Dispose();
-                _visibilityTimer = null;
+                _searchTimer.Dispose();
+                _resizeTimer.Dispose();
+                if (_detailReveal != null) _detailReveal.Dispose();
             }
             base.Dispose(disposing);
         }
 
-        /// <summary>
-        /// 嵌入主窗口时，切回管理页（父容器重新可见）就重扫一次：
-        /// 导入完成后回到管理页会立即看到新涂装，并重新统计占用。
-        /// 管理页可见期间不自动刷新，避免打断用户的勾选。
-        /// </summary>
-        private void CheckVisibilityRefresh()
+        public void MarkDirty() { _dirty = true; }
+
+        public void RefreshIfNeeded()
         {
-            if (_detail == null || IsDisposed)
-            {
-                return;
-            }
-            bool visible;
-            try
-            {
-                visible = Visible;
-            }
-            catch
-            {
-                return;
-            }
-            if (!visible)
-            {
-                _wasHidden = true;
-                return;
-            }
-            if (_wasHidden)
-            {
-                _wasHidden = false;
-                Reload();
-            }
+            if (_dirty) Reload();
         }
 
         /// <summary>嵌入主窗口作为分页时调用：去掉自己的标题栏。</summary>
@@ -131,12 +118,6 @@ namespace WtSkin
         {
             SetEmbedded();
             LayoutManager();
-        }
-
-        /// <summary>嵌入后第一次显示时立即加载，避免切换动画捕捉到空列表。</summary>
-        public void ReloadNow()
-        {
-            Reload();
         }
 
         // ---------------- 布局 ----------------
@@ -218,7 +199,12 @@ namespace WtSkin
             _search.ForeColor = Ui.Text;
             _search.Font = Ui.Body;
             Native.SetCue(_search, Lang.T("搜索涂装 / 载具 / 文件夹", "Search skins / vehicles / folders"));
-            _search.TextChanged += delegate { RebuildGrid(); UpdateButtons(); };
+            _search.TextChanged += delegate
+            {
+                _searchTimer.Stop();
+                _searchTimer.Start();
+                _selectAll.Enabled = false;
+            };
             _search.GotFocus += delegate { _searchPanel.Invalidate(); };
             _search.LostFocus += delegate { _searchPanel.Invalidate(); };
             _searchPanel.Controls.Add(_search);
@@ -258,12 +244,30 @@ namespace WtSkin
             _updateAllButton = ToolButton(Lang.T("更新全部数据", "Update all data"), false);
             _updateAllButton.Click += delegate { UpdateVehicleMeta(true); };
 
+            _more = ToolButton(Lang.T("更多", "More") + " ▾", false);
+            _more.Click += delegate
+            {
+                ContextMenuStrip menu = new ContextMenuStrip();
+                foreach (FlatButton button in _overflow)
+                {
+                    FlatButton action = button;
+                    ToolStripItem item = menu.Items.Add(action.Text);
+                    item.Enabled = action.Enabled;
+                    item.Click += delegate { action.InvokeAction(); };
+                }
+                if (_overflow.Count > 0) menu.Items.Add(new ToolStripSeparator());
+                menu.Items.Add(Lang.T("数据详情", "Data details"), null, delegate { ShowMetaInfo(); });
+                menu.Closed += delegate { if (IsHandleCreated) BeginInvoke((MethodInvoker)delegate { menu.Dispose(); }); else menu.Dispose(); };
+                menu.Show(_more, new Point(0, _more.Height));
+            };
+
             _metaLabel = new Label();
             _metaLabel.Font = Ui.Small;
             _metaLabel.ForeColor = Ui.TextFaint;
             _metaLabel.BackColor = Ui.Bg;
             _metaLabel.AutoSize = false;
             _metaLabel.AutoEllipsis = true;
+            _metaLabel.UseMnemonic = false;
             _metaLabel.TextAlign = ContentAlignment.MiddleLeft;
             _metaLabel.Cursor = Cursors.Hand;
             _metaLabel.Text = VehicleMeta.StatusText() + " · " + VehicleCatalog.CoverageShort();
@@ -287,11 +291,26 @@ namespace WtSkin
             _grid.AutoScroll = true;
             _grid.Resize += delegate
             {
-                if (!_rebuilding && _grid.ClientSize.Width != _lastGridWidth)
+                if (_rebuilding) return;
+                if (_grid.ClientSize.Width != _lastGridWidth)
                 {
-                    RebuildGrid();
+                    _resizeTimer.Stop();
+                    _resizeTimer.Start();
                 }
+                else QueueViewport();
             };
+            _grid.Scroll += delegate
+            {
+                // 滚轮帧已设置当前位置，立即补齐新行。原生滚动条事件早于实际位置更新。
+                if (!_grid.WheelFrame) QueueViewport();
+                else if (_rowStep > 0) RenderViewport();
+            };
+            _empty = new Label();
+            _empty.ForeColor = Ui.TextFaint;
+            _empty.BackColor = Ui.Bg;
+            _empty.Font = Ui.Body;
+            _empty.Visible = false;
+            _grid.Controls.Add(_empty);
             Content.Controls.Add(_grid);
         }
 
@@ -299,6 +318,7 @@ namespace WtSkin
         private void BuildDetailPanel()
         {
             _detail = new BufferedPanel();
+            _detailReveal = new Tween(_detail, 1f);
             // 圆角外的四角要透出页面底色；若用 CardBg 会填满矩形，圆角看起来是断的/发黑。
             _detail.BackColor = Ui.Bg;
             _detail.Visible = false;
@@ -441,29 +461,40 @@ namespace WtSkin
 
             int y2 = Ui.S(54);
             int bx = mainLeft + pad;
-            int bwClear = Ui.S(104);
-            int bwOpen = Ui.S(104);
-            int bwBackup = Ui.S(84);
-            int bwRestore = Ui.S(104);
-            int bwRefresh = Ui.S(72);
-            int bwData = Ui.S(92);
-            int bwDataAll = Ui.S(112);
+            int right = width - pad;
             int bgap = Ui.S(7);
-            _clearButton.SetBounds(bx, y2, bwClear, Ui.S(33));
-            bx += bwClear + bgap;
-            _openButton.SetBounds(bx, y2, bwOpen, Ui.S(33));
-            bx += bwOpen + bgap;
-            _backupButton.SetBounds(bx, y2, bwBackup, Ui.S(33));
-            bx += bwBackup + bgap;
-            _restoreButton.SetBounds(bx, y2, bwRestore, Ui.S(33));
-            bx += bwRestore + bgap;
-            _refreshButton.SetBounds(bx, y2, bwRefresh, Ui.S(33));
-            bx += bwRefresh + bgap;
-            _updateButton.SetBounds(bx, y2, bwData, Ui.S(33));
-            bx += bwData + bgap;
-            _updateAllButton.SetBounds(bx, y2, bwDataAll, Ui.S(33));
-            bx += bwDataAll + bgap;
-            _metaLabel.SetBounds(bx, y2, Math.Max(Ui.S(80), mainLeft + mainW - pad - bx), Ui.S(33));
+            int bh = Ui.S(33);
+            FlatButton[] actions = { _clearButton, _openButton, _backupButton, _restoreButton,
+                                     _refreshButton, _updateButton, _updateAllButton };
+            int[] minimum = { 104, 104, 84, 104, 72, 92, 112 };
+            int[] widths = new int[actions.Length];
+            int needed = 0;
+            for (int i = 0; i < actions.Length; i++)
+            {
+                widths[i] = Math.Max(Ui.S(minimum[i]),
+                    TextRenderer.MeasureText(actions[i].Text, actions[i].Font).Width + Ui.S(18));
+                needed += widths[i] + bgap;
+            }
+            bool compact = needed + Ui.S(86) > right - bx;
+            int moreWidth = Math.Max(Ui.S(80), TextRenderer.MeasureText(_more.Text, _more.Font).Width + Ui.S(16));
+            int limit = compact ? right - moreWidth - bgap : right;
+            _overflow.Clear();
+            for (int i = 0; i < actions.Length; i++)
+            {
+                bool fits = _overflow.Count == 0 && bx + widths[i] <= limit;
+                actions[i].Visible = fits;
+                if (!fits)
+                {
+                    _overflow.Add(actions[i]);
+                    continue;
+                }
+                actions[i].SetBounds(bx, y2, widths[i], bh);
+                bx += widths[i] + bgap;
+            }
+            _more.Visible = compact;
+            if (compact) _more.SetBounds(right - moreWidth, y2, moreWidth, bh);
+            _metaLabel.Visible = limit - bx >= Ui.S(80);
+            _metaLabel.SetBounds(bx, y2, Math.Max(0, limit - bx), bh);
 
             int contentTop = Ui.S(96);
             int contentHeight = Math.Max(Ui.S(120), height - contentTop - Ui.S(10));
@@ -504,7 +535,6 @@ namespace WtSkin
             }
             LayoutDetail();
             LayoutNationItems();
-            _lastGridWidth = _grid.ClientSize.Width;
         }
 
         private void LayoutDetail()
@@ -536,42 +566,38 @@ namespace WtSkin
             }
             int pad = Ui.S(14);
             int btnH = Ui.S(28);
-            int bx = pad;
+            int gap = Ui.S(6);
             int top = Ui.S(52);
-            int wAll = Math.Max(Ui.S(58), TextRenderer.MeasureText(Lang.T("取消勾选", "Deselect all"), Ui.SmallBold).Width + Ui.S(16));
-            _detailSelectAll.SetBounds(bx, top, wAll, btnH);
-            bx += wAll + Ui.S(6);
-            int wBackup = Math.Max(Ui.S(76), TextRenderer.MeasureText(Lang.T("备份所选", "Back up selected"), Ui.SmallBold).Width + Ui.S(16));
-            _detailBackup.SetBounds(bx, top, wBackup, btnH);
-            bx += wBackup + Ui.S(6);
-            int wDelete = Math.Max(Ui.S(76), TextRenderer.MeasureText(Lang.T("删除所选", "Delete selected"), Ui.SmallBold).Width + Ui.S(16));
-            _detailDelete.SetBounds(bx, top, wDelete, btnH);
-            bx += wDelete + Ui.S(6);
-            int wRename = Math.Max(Ui.S(64), TextRenderer.MeasureText(Lang.T("重命名", "Rename"), Ui.SmallBold).Width + Ui.S(16));
-            _detailRename.SetBounds(bx, top, wRename, btnH);
+            int usable = w - 2 * pad;
             _detailClose.SetBounds(w - pad - Ui.S(26), Ui.S(12), Ui.S(26), Ui.S(26));
-            int countW = Math.Max(Ui.S(64), TextRenderer.MeasureText(Lang.T("已选 99 个", "99 selected"), Ui.SmallBold).Width + Ui.S(10));
+            int countW = TextRenderer.MeasureText(Lang.T("已选 999 个", "Selected 999"), Ui.Small).Width + gap;
+            _detailCount.SetBounds(_detailClose.Left - gap - countW, Ui.S(12), countW, Ui.S(26));
 
-            int rowTop = top + btnH + Ui.S(8);
-            int wSort = Math.Max(Ui.S(84), TextRenderer.MeasureText(Lang.T("排序：名称", "Sort: name"), Ui.SmallBold).Width + Ui.S(16));
-            int wRecalc = Math.Max(Ui.S(96), TextRenderer.MeasureText(Lang.T("重新计算占用", "Recalculate size"), Ui.SmallBold).Width + Ui.S(16));
-            bool narrow = w < Ui.S(348);
-            if (narrow)
+            FlatButton[] buttons = { _detailSelectAll, _detailBackup, _detailRename, _detailDelete };
+            int[] widths = new int[buttons.Length];
+            int total = gap * (buttons.Length - 1);
+            for (int i = 0; i < buttons.Length; i++)
             {
-                // 窄右栏：勾选/备份/删除只占第一行，「已选 N 个」挪到第二行右侧，避免压住按钮。
-                int recalcX = Math.Max(pad + wSort + Ui.S(6), w - pad - wRecalc);
-                _detailRecalc.SetBounds(recalcX, rowTop, wRecalc, Ui.S(26));
-                int countX = Math.Max(pad + wSort + Ui.S(6), recalcX - Ui.S(6) - countW);
-                _detailCount.SetBounds(countX, rowTop, countW, Ui.S(26));
+                string text = i == 0 ? Lang.T("取消勾选", "Deselect all") : buttons[i].Text;
+                widths[i] = TextRenderer.MeasureText(text, Ui.SmallBold).Width + Ui.S(14);
+                total += widths[i];
             }
-            else
+            int columns = total <= usable ? 4 : 2;
+            int x = pad;
+            for (int i = 0; i < buttons.Length; i++)
             {
-                _detailCount.SetBounds(w - pad - countW, top, countW, btnH);
-                _detailRecalc.SetBounds(w - pad - wRecalc, rowTop, wRecalc, Ui.S(26));
+                if (i == columns) { x = pad; top += btnH + gap; }
+                int size = columns == 4 ? widths[i] + (usable - total) / 4 : (usable - gap) / 2;
+                if (i % columns == columns - 1) size = w - pad - x;
+                buttons[i].SetBounds(x, top, size, btnH);
+                x += size + gap;
             }
-            _detailSort.SetBounds(pad, rowTop, wSort, Ui.S(26));
+            int rowTop = top + btnH + gap;
+            int sortWidth = (usable - gap) / 2;
+            _detailSort.SetBounds(pad, rowTop, sortWidth, btnH);
+            _detailRecalc.SetBounds(pad + sortWidth + gap, rowTop, usable - sortWidth - gap, btnH);
 
-            int listTop = rowTop + Ui.S(26) + Ui.S(8);
+            int listTop = rowTop + btnH + Ui.S(8);
             int listH = Math.Max(Ui.S(60), h - listTop - Ui.S(10));
             _detailList.SetBounds(pad, listTop, Math.Max(Ui.S(80), w - pad * 2), listH);
             int emptyH = Ui.S(56);
@@ -626,13 +652,19 @@ namespace WtSkin
             {
                 title = Lang.T("涂装列表 · ", "Skins · ") + _detailVehicle.Title;
             }
-            Ui.DrawText(g, title, Ui.SmallBold, Ui.TextSecondary,
-                    new Rectangle(Ui.S(14), Ui.S(14), Math.Max(Ui.S(60), _detail.Width - Ui.S(28)), Ui.S(20)),
+            float reveal = _detailReveal.Value;
+            Ui.DrawText(g, title, Ui.SmallBold, Ui.Mix(Ui.TextWeak, Ui.Text, reveal),
+                    new Rectangle(Ui.S(14), Ui.S(14), Math.Max(Ui.S(48), _detailCount.Left - Ui.S(20)), Ui.S(20)),
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix |
                     TextFormatFlags.EndEllipsis);
             using (Pen pen = new Pen(Ui.LineSoft, Ui.BorderWidth))
             {
                 g.DrawLine(pen, Ui.S(14), Ui.S(44), _detail.Width - Ui.S(14), Ui.S(44));
+                if (reveal < 1)
+                {
+                    pen.Color = Ui.Mix(Ui.Accent, Ui.LineSoft, reveal);
+                    g.DrawLine(pen, Ui.S(14), Ui.S(44), Ui.S(14) + (int)((_detail.Width - Ui.S(28)) * reveal), Ui.S(44));
+                }
             }
         }
 
@@ -653,6 +685,7 @@ namespace WtSkin
 
         private void Reload()
         {
+            _dirty = false;
             string keepDetail = _detailOpen ? _detailFolder : "";
             _all.Clear();
             _all.AddRange(InstalledSkins.Scan(Config.UserSkinsDir));
@@ -843,155 +876,170 @@ namespace WtSkin
 
         private void RebuildGrid()
         {
-            if (_grid == null || _rebuilding)
-            {
-                return;
-            }
-            _rebuilding = true;
-            int keepScroll = 0;
-            try
-            {
-                keepScroll = _grid.VerticalScroll.Value;
-                _grid.AutoScrollPosition = new Point(0, 0);
-            }
-            catch
-            {
-            }
-            _grid.SuspendLayout();
-            for (int i = _grid.Controls.Count - 1; i >= 0; i--)
-            {
-                _grid.Controls[i].Dispose();
-            }
-            _grid.Controls.Clear();
-            _cards.Clear();
+            _searchTimer.Stop();
+            _resizeTimer.Stop();
+            _filtered = Filtered();
+            LayoutGrid();
+            UpdateButtons();
+        }
 
-            List<InstalledSkin> list = Filtered();
-            int pad = Ui.S(10);
+        private void LayoutGrid()
+        {
+            if (_rebuilding || _grid == null || _grid.IsDisposed) return;
             int gap = Ui.S(12);
-            int reserve = SystemInformation.VerticalScrollBarWidth + Ui.S(6);
-            int available = _grid.ClientSize.Width - pad * 2 - reserve;
-            if (available < Ui.S(300))
+            int available = _grid.Width - Ui.S(20) - SystemInformation.VerticalScrollBarWidth - Ui.S(6);
+            int oldColumns = _columns;
+            _columns = Math.Max(1, Math.Min(3, (available + gap) / (Ui.S(320) + gap)));
+            _cardWidth = Math.Max(1, (available - gap * (_columns - 1)) / _columns);
+            // 大列表采用固定行高，滚动时只绑定视口及前后各一行，避免逐项测量。
+            _rowStep = _filtered.Count > 60 ? Ui.S(284) + gap : 0;
+            // 展开详情或窗口跨越分栏阈值时，保留屏幕中所点卡片的垂直位置。
+            int anchor = -1;
+            int screenY = 0;
+            if (oldColumns != _columns)
             {
-                available = Math.Max(Ui.S(280), _grid.ClientSize.Width - pad * 2);
-            }
-            int minW = Ui.S(320);
-            int columns = (available + gap) / (minW + gap);
-            if (columns < 1)
-            {
-                columns = 1;
-            }
-            if (columns > 3)
-            {
-                columns = 3;
-            }
-            int cardW = (available - (columns - 1) * gap) / columns;
-            if (cardW < minW && columns > 1)
-            {
-                columns--;
-                cardW = (available - (columns - 1) * gap) / columns;
-            }
-            if (cardW < Ui.S(240))
-            {
-                cardW = Math.Max(Ui.S(240), available);
-            }
-
-            int top = 0;
-            int index = 0;
-            while (index < list.Count)
-            {
-                List<SkinCard> row = new List<SkinCard>();
-                int rowH = Ui.S(168);
-                int count = Math.Min(columns, list.Count - index);
-                for (int c = 0; c < count; c++)
+                foreach (SkinCard card in _cards)
                 {
-                    InstalledSkin skin = list[index + c];
-                    SkinCard card = new SkinCard();
-                    card.Skin = skin;
-                    card.Selected = skin.Selected;
-                    card.Width = cardW;
-                    int need = card.PreferredHeight();
-                    if (need > rowH)
-                    {
-                        rowH = need;
-                    }
-                    row.Add(card);
-                }
-                for (int c = 0; c < row.Count; c++)
-                {
-                    SkinCard card = row[c];
-                    card.SetBounds(pad + c * (cardW + gap), top, cardW, rowH);
-                    card.DetailOpen = _detailOpen &&
-                        string.Equals(card.Skin.Folder, _detailFolder, StringComparison.OrdinalIgnoreCase);
-                    InstalledSkin capturedSkin = card.Skin;
-                    SkinCard capturedCard = card;
-                    card.SelectionChanged += delegate
-                    {
-                        capturedSkin.Selected = capturedCard.Selected;
-                        if (capturedCard.Selected)
-                        {
-                            _selectedBases.Add(capturedSkin.Folder);
-                        }
-                        else
-                        {
-                            _selectedBases.Remove(capturedSkin.Folder);
-                        }
-                        UpdateButtons();
-                    };
-                    card.DetailsRequested += delegate { ToggleVehicleDetail(capturedSkin); };
-                    _grid.Controls.Add(card);
-                    _cards.Add(card);
-                }
-                index += count;
-                top += rowH + gap;
-            }
-
-            if (list.Count == 0)
-            {
-                Label empty = new Label();
-                empty.Text = _all.Count == 0
-                    ? Lang.T("UserSkins 里还没有涂装。\r\n先在游戏里创建涂装示例并导入一个包，这里就会出现。", "No skins in UserSkins yet.\r\nCreate a skin sample in game and import a package.")
-                    : Lang.T("没有匹配的涂装。\r\n试试切换国家筛选或清空搜索关键词。", "No matching skins.\r\nTry another nation filter or clear the search.");
-                empty.ForeColor = Ui.TextFaint;
-                empty.BackColor = Ui.Bg;
-                empty.Font = Ui.Body;
-                empty.AutoSize = false;
-                empty.SetBounds(Ui.S(10), Ui.S(20), Math.Max(Ui.S(200), _grid.ClientSize.Width - Ui.S(40)), Ui.S(80));
-                _grid.Controls.Add(empty);
-            }
-
-            // 以实际子控件底边为准，防止逐行累加误差把滚动范围越撑越大（无限下滑）。
-            int maxBottom = 0;
-            for (int i = 0; i < _grid.Controls.Count; i++)
-            {
-                Control child = _grid.Controls[i];
-                if (child != null && child.Visible)
-                {
-                    maxBottom = Math.Max(maxBottom, child.Bottom);
+                    if (card.Bottom <= 0 || card.Top >= _grid.ClientSize.Height) continue;
+                    if (anchor >= 0 && !card.DetailOpen && !card.Focused) continue;
+                    anchor = _filtered.IndexOf(card.Skin);
+                    screenY = card.Top;
+                    if (anchor >= 0 && (card.DetailOpen || card.Focused)) break;
                 }
             }
-            int contentHeight = Math.Max(0, Math.Max(top, maxBottom) + Ui.S(4));
-            // 再按行数夹一次上限，任何异常行高都不会产生超大空白滚动区。
-            int rows = list.Count == 0 ? 1 : (list.Count + Math.Max(1, columns) - 1) / Math.Max(1, columns);
-            int cap = rows * Ui.S(260) + Ui.S(400);
-            if (contentHeight > cap)
+            _grid.StopScroll();
+            _firstCard = -1;
+            RenderViewport(anchor, screenY);
+        }
+
+        private void QueueViewport()
+        {
+            if (_rowStep == 0 || _gridPending || _rebuilding || !_grid.IsHandleCreated) return;
+            _gridPending = true;
+            _grid.BeginInvoke((MethodInvoker)delegate
             {
-                contentHeight = cap;
+                _gridPending = false;
+                if (!_grid.IsDisposed && _rowStep > 0) RenderViewport();
+            });
+        }
+
+        private SkinCard GetCard(int index)
+        {
+            if (index < _cards.Count) return _cards[index];
+            SkinCard card = new SkinCard();
+            card.SelectionChanged += delegate
+            {
+                InstalledSkin skin = card.Skin;
+                skin.Selected = card.Selected;
+                if (card.Selected) _selectedBases.Add(skin.Folder);
+                else _selectedBases.Remove(skin.Folder);
+                UpdateButtons();
+            };
+            card.DetailsRequested += delegate { ToggleVehicleDetail(card.Skin); };
+            _cards.Add(card);
+            _grid.Controls.Add(card);
+            return card;
+        }
+
+        private void RenderViewport(int anchor = -1, int screenY = 0)
+        {
+            if (_rebuilding || _columns <= 0) return;
+            int gap = Ui.S(12);
+            int count = _filtered.Count;
+            int rows = (count + _columns - 1) / _columns;
+            int offset = Math.Max(0, -_grid.AutoScrollPosition.Y);
+            int first = 0;
+            int end = count;
+            if (_rowStep > 0)
+            {
+                if (anchor >= 0) offset = Math.Max(0, anchor / _columns * _rowStep - screenY);
+                offset = Math.Min(offset, Math.Max(0, rows * _rowStep + Ui.S(4) - _grid.ClientSize.Height));
+                int bufferRows = (_grid.ClientSize.Height + _rowStep - 1) / _rowStep + 3;
+                int firstRow = Math.Min(Math.Max(0, offset / _rowStep - 1), Math.Max(0, rows - bufferRows));
+                first = firstRow * _columns;
+                end = Math.Min(count, first + bufferRows * _columns);
+                if (_firstCard == first && _cards.Count == end - first) return;
             }
-            _grid.AutoScrollMinSize = new Size(0, contentHeight);
-            _grid.ResumeLayout();
-            _rebuilding = false;
+            // 复用控件时让键盘焦点跟随载具，防止按空格勾选到另一张卡片。
+            InstalledSkin focused = null;
+            foreach (SkinCard current in _cards)
+                if (current.Focused) { focused = current.Skin; break; }
+            _rebuilding = true;
+            _grid.SuspendLayout();
             try
             {
-                int maxScroll = Math.Max(0, contentHeight - _grid.ClientSize.Height);
-                int target = Math.Max(0, Math.Min(keepScroll, maxScroll));
-                _grid.AutoScrollPosition = new Point(0, target);
+                if (_firstCard == -1 && anchor >= 0) _grid.AutoScrollPosition = Point.Empty;
+                // 保留仍在视口内的卡片和焦点，只将离开视口的控件移到新行。
+                if (_firstCard >= 0 && _rowStep > 0 && first != _firstCard)
+                {
+                    int shift = first - _firstCard;
+                    int required = end - first;
+                    while (_cards.Count < required) GetCard(_cards.Count);
+                    if (Math.Abs(shift) < _cards.Count)
+                    {
+                        int split = shift < 0 ? _cards.Count + shift : shift;
+                        _cards.Reverse(0, split);
+                        _cards.Reverse(split, _cards.Count - split);
+                        _cards.Reverse();
+                    }
+                }
+                _firstCard = first;
+                while (_cards.Count > end - first)
+                {
+                    int last = _cards.Count - 1;
+                    _cards[last].Dispose();
+                    _cards.RemoveAt(last);
+                }
+                int top = first / _columns * _rowStep;
+                int scroll = _grid.AutoScrollPosition.Y;
+                for (int index = first; index < end; index += _columns)
+                {
+                    if (_rowStep == 0 && anchor >= index && anchor < index + _columns) offset = Math.Max(0, top - screenY);
+                    int n = Math.Min(_columns, end - index);
+                    int height = _rowStep > 0 ? _rowStep - gap : Ui.S(168);
+                    for (int col = 0; col < n; col++)
+                    {
+                        SkinCard card = GetCard(index + col - first);
+                        InstalledSkin skin = _filtered[index + col];
+                        card.Bind(skin);
+                        card.TabIndex = index + col;
+                        card.DetailOpen = _detailOpen && string.Equals(skin.Folder, _detailFolder, StringComparison.OrdinalIgnoreCase);
+                        card.Width = _cardWidth;
+                        if (_rowStep == 0) height = Math.Max(height, card.PreferredHeight());
+                    }
+                    for (int col = 0; col < n; col++)
+                        _cards[index + col - first].SetBounds(Ui.S(10) + col * (_cardWidth + gap), top + scroll, _cardWidth, height);
+                    top += height + gap;
+                }
+                _empty.Visible = count == 0;
+                if (count == 0)
+                {
+                    _empty.Text = _all.Count == 0
+                        ? Lang.T("还没有涂装。请先导入一个涂装包。", "No skins yet. Import a package to get started.")
+                        : Lang.T("没有匹配的涂装。请更换筛选条件。", "No matches. Try another filter.");
+                    _empty.SetBounds(Ui.S(10), Ui.S(20), Math.Max(1, _grid.Width - Ui.S(40)), Ui.S(80));
+                }
+                _grid.AutoScrollMinSize = new Size(0, (_rowStep > 0 ? rows * _rowStep : top) + Ui.S(4));
             }
-            catch
+            finally
             {
+                _grid.ResumeLayout();
+                _rebuilding = false;
+            }
+            int maxScroll = Math.Max(0, _grid.AutoScrollMinSize.Height - _grid.ClientSize.Height);
+            int target = Math.Min(offset, maxScroll);
+            if (-_grid.AutoScrollPosition.Y != target) _grid.AutoScrollPosition = new Point(0, target);
+            if (focused != null)
+            {
+                SkinCard match = _cards.Find(delegate(SkinCard card) { return card.Skin == focused; });
+                if (match != null && match.Top < _grid.ClientSize.Height && match.Bottom > 0)
+                {
+                    if (!match.Focused) match.Focus();
+                }
+                else if (_grid.ContainsFocus) _grid.Focus();
             }
             _lastGridWidth = _grid.ClientSize.Width;
             _grid.Invalidate();
-            UpdateButtons();
         }
 
         // ---------------- 选中与全选 ----------------
@@ -1024,7 +1072,7 @@ namespace WtSkin
 
         private void ToggleSelectAll()
         {
-            List<InstalledSkin> visible = Filtered();
+            List<InstalledSkin> visible = _filtered;
             if (visible.Count == 0)
             {
                 return;
@@ -1052,7 +1100,7 @@ namespace WtSkin
             }
             for (int i = 0; i < _cards.Count; i++)
             {
-                _cards[i].Selected = _cards[i].Skin.Selected;
+                _cards[i].SyncSelection();
             }
             UpdateButtons();
         }
@@ -1063,7 +1111,7 @@ namespace WtSkin
             {
                 return;
             }
-            List<InstalledSkin> visible = Filtered();
+            List<InstalledSkin> visible = _filtered;
             int visibleSelected = 0;
             for (int i = 0; i < visible.Count; i++)
             {
@@ -1075,7 +1123,7 @@ namespace WtSkin
             bool allVisible = visible.Count > 0 && visibleSelected == visible.Count;
             _selectAll.Text = allVisible ? Lang.T("取消勾选", "Deselect all") : Lang.T("全选", "Select all");
             _selectAll.Primary = allVisible;
-            _selectAll.Enabled = visible.Count > 0;
+            _selectAll.Enabled = visible.Count > 0 && !_searchTimer.Enabled;
 
             int selected = CountSelected();
             bool any = selected > 0;
@@ -1702,6 +1750,7 @@ namespace WtSkin
             _detailFolder = skin.Folder;
             _detailVehicle = entry;
             RebuildDetailList();
+            _revealPending = true;
             UpdateCardDetailFlags();
             ScheduleLayout();
         }
@@ -1721,6 +1770,14 @@ namespace WtSkin
                         if (!IsDisposed)
                         {
                             LayoutManager();
+                            _resizeTimer.Stop();
+                            LayoutGrid();
+                            if (_revealPending && _detail.Visible)
+                            {
+                                _detailReveal.Snap(0.42f);
+                                _detailReveal.To(1f, Tok.PanelMotionMs);
+                            }
+                            _revealPending = false;
                         }
                     });
                     return;
@@ -2199,13 +2256,12 @@ namespace WtSkin
     }
 
     /// <summary>左侧国家筛选项：选中时主题黄高亮，右侧显示数量。</summary>
-    internal class NationItem : Control
+    internal class NationItem : ChoiceControl
     {
         public string Code = "";
         public string Label = "";
         public int Count;
-        private bool _selected;
-        private bool _hover;
+
 
         public event EventHandler Picked;
 
@@ -2220,52 +2276,20 @@ namespace WtSkin
             Height = Ui.S(32);
         }
 
-        public bool Selected
-        {
-            get { return _selected; }
-            set
-            {
-                if (_selected != value)
-                {
-                    _selected = value;
-                    Invalidate();
-                }
-            }
-        }
-
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
             Ui.Smooth(g);
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
-            if (_selected)
-            {
-                Ui.FillRound(g, r, Ui.S(7), Ui.Mix(Ui.BgSoft, Ui.Accent, 0.18f));
-                Ui.FillRound(g, new Rectangle(r.X, r.Y + Ui.S(6), Ui.S(3), r.Height - Ui.S(12)), Ui.S(2), Ui.Accent);
-            }
-            else if (_hover)
-            {
-                Ui.FillRound(g, r, Ui.S(7), Ui.Panel);
-            }
-            Color text = _selected ? Ui.Accent : Ui.TextDim;
-            Ui.DrawText(g, Label, _selected ? Ui.BodyBold : Ui.Body, text,
+            Color bg = Ui.Mix(SurfaceColor(Ui.BgSoft), Ui.Mix(Ui.BgSoft, Ui.Accent, 0.18f), SelectionAmount);
+            Ui.FillRound(g, r, Ui.S(7), bg);
+            if (SelectionAmount > 0)
+                Ui.FillRound(g, new Rectangle(r.X, r.Y + Ui.S(6), Ui.S(3), r.Height - Ui.S(12)), Ui.S(2), Ui.Mix(bg, Ui.Accent, SelectionAmount));
+            Color text = Ui.Mix(Ui.TextDim, Ui.Accent, SelectionAmount);
+            Ui.DrawText(g, Label, Selected ? Ui.BodyBold : Ui.Body, text,
                     new Rectangle(Ui.S(12), 0, Width - Ui.S(56), Height), Ui.LeftMiddle);
             Ui.DrawText(g, Count.ToString(CultureInfo.InvariantCulture), Ui.SmallBold, text,
                     new Rectangle(Width - Ui.S(46), 0, Ui.S(34), Height), Ui.RightMiddle);
-        }
-
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            _hover = true;
-            Invalidate();
-            base.OnMouseEnter(e);
-        }
-
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            _hover = false;
-            Invalidate();
-            base.OnMouseLeave(e);
         }
 
         protected override void OnClick(EventArgs e)
@@ -2297,7 +2321,8 @@ namespace WtSkin
         private const int CheckHit = 32;
 
         private bool _selected;
-        private bool _hover;
+        private readonly Tween _hoverT;
+        private readonly Tween _selectedT;
         private bool _checkHot;
         private bool _detailOpen;
         public InstalledSkin Skin;
@@ -2306,8 +2331,36 @@ namespace WtSkin
         /// <summary>点了勾选框以外的区域：请求在右栏展开该载具的涂装列表。</summary>
         public event EventHandler DetailsRequested;
 
+        public void Bind(InstalledSkin skin)
+        {
+            if (Skin == skin) return;
+            Skin = skin;
+            ClearThumbnail();
+            _selected = skin.Selected;
+            AccessibleName = skin.FullName;
+            _selectedT.Snap(_selected ? 1 : 0);
+            _hoverT.Snap(0);
+            _checkHot = false;
+            Invalidate();
+        }
+
+        public void SyncSelection()
+        {
+            _selected = Skin.Selected;
+            _selectedT.To(_selected ? 1 : 0, 140);
+            Invalidate();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { ClearThumbnail(); _hoverT.Dispose(); _selectedT.Dispose(); }
+            base.Dispose(disposing);
+        }
+
         public SkinCard()
         {
+            _hoverT = new Tween(this, 0);
+            _selectedT = new Tween(this, 0);
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
                      ControlStyles.Selectable, true);
@@ -2341,6 +2394,7 @@ namespace WtSkin
                     return;
                 }
                 _selected = value;
+                _selectedT.To(value ? 1 : 0, 140);
                 Invalidate();
                 if (SelectionChanged != null)
                 {
@@ -2364,6 +2418,32 @@ namespace WtSkin
             return Math.Max(Ui.S(40), TextWidth(cardWidth) - Ui.S(LabelW) - Ui.S(6));
         }
 
+        // 按字段缓存最近一次排版，避免悬停和滚动时重复测量相同文本。
+        private sealed class Lines
+        {
+            private string text;
+            private int width;
+            private Font font;
+            private List<string> lines;
+
+            public List<string> Get(string value, Font style, int available)
+            {
+                if (lines == null || value != text || available != width || style != font)
+                {
+                    text = value;
+                    width = available;
+                    font = style;
+                    lines = Ui.WrapLines(value, style, available);
+                }
+                return lines;
+            }
+        }
+
+        private readonly Lines titleLines = new Lines();
+        private readonly Lines folderLines = new Lines();
+        private readonly Lines countryLines = new Lines();
+        private readonly Lines modelLines = new Lines();
+
         private int FullLines()
         {
             string full = Skin == null ? "" : Skin.FullName;
@@ -2374,7 +2454,7 @@ namespace WtSkin
                 // 简称与全名完全相同时不显示第二行；只差类别前缀时仍显示。
                 return 0;
             }
-            int n = Ui.WrapLines(full, Ui.CardSub, TitleWidth(Width)).Count;
+            int n = titleLines.Get(full, Ui.CardSub, TitleWidth(Width)).Count;
             return Math.Min(2, Math.Max(1, n));
         }
 
@@ -2385,7 +2465,7 @@ namespace WtSkin
             {
                 return 1;
             }
-            int n = Ui.WrapLines(folder, Ui.CardValue, FolderValueWidth(Width)).Count;
+            int n = folderLines.Get(folder, Ui.CardValue, FolderValueWidth(Width)).Count;
             return Math.Max(1, n);
         }
 
@@ -2396,7 +2476,7 @@ namespace WtSkin
             {
                 return 1;
             }
-            int n = Ui.WrapLines(model, Ui.CardValue, FolderValueWidth(Width)).Count;
+            int n = modelLines.Get(model, Ui.CardValue, FolderValueWidth(Width)).Count;
             return Math.Max(1, n);
         }
 
@@ -2426,14 +2506,13 @@ namespace WtSkin
 
         protected override void OnMouseEnter(EventArgs e)
         {
-            _hover = true;
-            Invalidate();
+            _hoverT.To(1, Tok.MotionMs);
             base.OnMouseEnter(e);
         }
 
         protected override void OnMouseLeave(EventArgs e)
         {
-            _hover = false;
+            _hoverT.To(0, Tok.MotionMs);
             _checkHot = false;
             Invalidate();
             base.OnMouseLeave(e);
@@ -2497,13 +2576,37 @@ namespace WtSkin
             return new Rectangle(Width - Ui.S(Pad) - Ui.S(CheckHit), Ui.S(Pad), Ui.S(CheckHit), Ui.S(CheckHit));
         }
 
-        /// <summary>
-        /// 每次绘制都问一次 VehicleIcons：缓存按 LRU 淘汰并释放旧位图，
-        /// 卡片自己长期持有 Bitmap 会拿到已释放对象，所以这里不缓存。
-        /// </summary>
-        private Bitmap Icon()
+        // 只保留控件自己的缩略图。源图由 VehicleIcons 的 LRU 管理，淘汰后仍可安全重绘。
+        private Bitmap _thumbnail;
+        private Size _thumbnailBox;
+        private int _iconRevision;
+
+        private void ClearThumbnail()
         {
-            return Skin == null ? VehicleIcons.Placeholder : VehicleIcons.Get(Skin.UnitId);
+            if (_thumbnail != null) _thumbnail.Dispose();
+            _thumbnail = null;
+        }
+
+        private void DrawThumbnail(Graphics g, Rectangle box)
+        {
+            if (box.Width <= 0 || box.Height <= 0) return;
+            if (_thumbnail == null || _thumbnailBox != box.Size || _iconRevision != VehicleIcons.Revision)
+            {
+                ClearThumbnail();
+                _iconRevision = VehicleIcons.Revision;
+                _thumbnailBox = box.Size;
+                Bitmap source = Skin == null ? VehicleIcons.Placeholder : VehicleIcons.Get(Skin.UnitId);
+                if (source == null) return;
+                Size size = Fit(source.Size, box).Size;
+                _thumbnail = new Bitmap(size.Width, size.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                using (Graphics picture = Graphics.FromImage(_thumbnail))
+                {
+                    picture.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    picture.DrawImage(source, new Rectangle(Point.Empty, size));
+                }
+            }
+            g.DrawImageUnscaled(_thumbnail, box.X + (box.Width - _thumbnail.Width) / 2,
+                                box.Y + (box.Height - _thumbnail.Height) / 2);
         }
 
         private static Rectangle Fit(Size image, Rectangle box)
@@ -2526,26 +2629,14 @@ namespace WtSkin
             Rectangle shadow = new Rectangle(Ui.S(2), Ui.S(3), Width - Ui.S(5), Height - Ui.S(5));
             Ui.FillRound(g, shadow, Ui.S(10), Color.FromArgb(18, 0, 0, 0));
             Rectangle r = new Rectangle(0, 0, Width - Ui.S(3), Height - Ui.S(3));
-            Color card = _hover ? Ui.PanelHover : Ui.CardBg;
+            Color card = Ui.Mix(Ui.Mix(Ui.CardBg, Ui.CardSel, _selectedT.Value), Ui.PanelHover, _hoverT.Value);
             Ui.FillRound(g, r, Ui.S(10), card);
 
             int pad = Ui.S(Pad);
             Rectangle imageBox = new Rectangle(pad, pad, Width - pad * 2, Ui.S(BandH));
             Ui.FillRound(g, imageBox, Ui.S(7), Ui.BgSoft);
-            Bitmap shownIcon = Icon();
-            if (shownIcon != null)
-            {
-                Rectangle target = Fit(shownIcon.Size, new Rectangle(imageBox.X + Ui.S(4), imageBox.Y + Ui.S(5),
-                                                                     imageBox.Width - Ui.S(8), imageBox.Height - Ui.S(10)));
-                InterpolationMode old = g.InterpolationMode;
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.DrawImage(shownIcon, target);
-                g.InterpolationMode = old;
-            }
-            else
-            {
-                Ui.DrawText(g, Lang.T("暂无图标", "No icon"), Ui.Small, Ui.TextFaint, imageBox, Ui.Center);
-            }
+            DrawThumbnail(g, new Rectangle(imageBox.X + Ui.S(4), imageBox.Y + Ui.S(5),
+                                           imageBox.Width - Ui.S(8), imageBox.Height - Ui.S(10)));
 
             int textX = pad;
             int textW = TextWidth(Width);
@@ -2561,7 +2652,7 @@ namespace WtSkin
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             y += Ui.S(TitleLineH);
             int fullLines = FullLines();
-            List<string> fullWrap = Ui.WrapLines(fullName, Ui.CardSub, TitleWidth(Width));
+            List<string> fullWrap = titleLines.Get(fullName, Ui.CardSub, TitleWidth(Width));
             for (int i = 0; i < fullWrap.Count && i < fullLines; i++)
             {
                 Ui.DrawText(g, fullWrap[i], Ui.CardSub, Ui.TextDim,
@@ -2570,12 +2661,12 @@ namespace WtSkin
             }
             y += fullLines * Ui.S(FullLineH) + Ui.S(8);
 
-            DrawKeyValue(g, Lang.T("国家", "Nation"), Skin == null ? "" : Skin.NationName, Skin == null ? "" : Skin.Nation, textX, textW, ref y, false);
+            DrawKeyValue(g, countryLines, Lang.T("国家", "Nation"), Skin == null ? "" : Skin.NationName, Skin == null ? "" : Skin.Nation, textX, textW, ref y, false);
             DrawLevelWeight(g, textX, textW, ref y);
-            DrawKeyValue(g, Lang.T("机型代号", "Vehicle ID"), Skin == null ? "" : Skin.UnitId, "", textX, textW, ref y, false);
+            DrawKeyValue(g, modelLines, Lang.T("机型代号", "Vehicle ID"), Skin == null ? "" : Skin.UnitId, "", textX, textW, ref y, false);
             DrawFolder(g, textX, textW, ref y);
 
-            Ui.DrawRound(g, r, Ui.S(10), _selected ? Ui.Accent : Ui.LineSoft, _selected ? 1.6f : 1f);
+            Ui.DrawRound(g, r, Ui.RCard, Ui.Mix(Ui.LineSoft, Ui.Accent, _selectedT.Value), 1f + 0.6f * _selectedT.Value);
             if (_detailOpen)
             {
                 // 右栏正在显示这个载具：左侧加一道强调色，便于和勾选框区分开。
@@ -2615,7 +2706,7 @@ namespace WtSkin
             }
         }
 
-        private void DrawKeyValue(Graphics g, string label, string value, string nationCode,
+        private void DrawKeyValue(Graphics g, Lines cache, string label, string value, string nationCode,
                                   int textX, int textW, ref int y, bool wrap)
         {
             Ui.DrawText(g, label, Ui.CardLabel, Ui.TextFaint,
@@ -2633,7 +2724,7 @@ namespace WtSkin
                 available = textX + textW - valueX;
             }
             string shown = string.IsNullOrEmpty(value) ? Lang.T("未知", "Unknown") : value;
-            List<string> lines = Ui.WrapLines(shown, Ui.CardValue, available);
+            List<string> lines = cache.Get(shown, Ui.CardValue, available);
             int lineH = Ui.S(FullLineH);
             int contentH = lines.Count * lineH;
             int rowH = Math.Max(Ui.S(RowH), contentH);
@@ -2674,8 +2765,14 @@ namespace WtSkin
                     TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPrefix);
             int valueX = textX + Ui.S(LabelW) + Ui.S(6);
             int available = textX + textW - valueX;
-            List<string> lines = Ui.WrapLines(shown, Ui.CardValue, available);
+            List<string> lines = folderLines.Get(shown, Ui.CardValue, available);
             int lineH = Ui.S(FullLineH);
+            int fit = Math.Max(1, (Height - y - Ui.S(5)) / lineH);
+            if (lines.Count > fit)
+            {
+                lines = lines.GetRange(0, fit);
+                lines[fit - 1] += "…";
+            }
             int contentH = lines.Count * lineH;
             int rowH = Math.Max(Ui.S(RowH), contentH);
             int textTop = y + (rowH - contentH) / 2;

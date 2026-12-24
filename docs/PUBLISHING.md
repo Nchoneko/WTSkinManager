@@ -46,13 +46,13 @@ git push -u origin main
 
 ## 4. 发版
 
-1. 修改 `src/AssemblyInfo.cs` 版本（例如 3.9.2.0）与 `package.json`（3.9.2），同步 `CHANGELOG.md` 与 `assets/data/updates.dat`；
+1. 修改 `src/AssemblyInfo.cs` 版本（例如 0.3.9.2）与 `package.json`（0.3.9.2），同步 `CHANGELOG.md` 与 `assets/data/updates.dat`；
 2. 本地验证后提交；
 3. 打 tag 并推送：
 
 ```bash
-git tag v3.9.2
-git push origin v3.9.2
+git tag v0.3.9.2
+git push origin v0.3.9.2
 ```
 
 推送 tag 会触发 Actions：构建 → （可选）签名校验 → 生成 SHA-256 → 创建 Release，附件包含：

@@ -350,6 +350,12 @@ namespace WtSkin
                     return;
                 }
 
+                try
+                {
+                    string ready = Path.Combine(Path.GetDirectoryName(newExe) ?? "", "ready.ini");
+                    ReleaseDates.Record(installDir, newVersion, Ini.Read(ready, "publishedAt"), installedSha);
+                }
+                catch (Exception ex) { Log("Release date: " + ex.Message); }
                 TryDelete(restore);
                 TryDelete(newExe);
 
