@@ -243,19 +243,49 @@ namespace WtSkin
         /// <summary>导入时可能写入/备份的字节数，用于进度与磁盘空间检查。</summary>
         public static long EstimateBytes(ImportPlan plan)
         {
+            return EstimateBytes(plan, null);
+        }
+
+        private static long EstimateBytes(ImportPlan plan, ImportSpace space)
+        {
             long total = 0;
-            for (int i = 0; i < plan.Targets.Count; i++)
+            foreach (ImportTarget target in plan.Targets)
             {
-                ImportTarget target = plan.Targets[i];
                 string dir;
-                if (target.Policy == SkinConflictPolicy.Skip && TryTargetDir(target, out dir) &&
-                    (Directory.Exists(dir) || File.Exists(dir))) continue;
-                if (target.Package != null) total += target.Package.TotalBytes;
-                if (Config.Backup && target.Policy == SkinConflictPolicy.Overwrite &&
-                    TryTargetDir(target, out dir) && Directory.Exists(dir))
+                if (!TryTargetDir(target, out dir)) continue;
+                bool directory = Directory.Exists(dir);
+                bool file = File.Exists(dir);
+                if (target.Policy == SkinConflictPolicy.Skip && (directory || file)) continue;
+
+                long bytes = 0;
+                foreach (PackageEntry entry in target.Package.Files)
                 {
-                    total += Util.DirectorySize(dir);
+                    if (ShouldCopy(entry, target))
+                        bytes = checked(bytes + entry.Length);
                 }
+                total = checked(total + bytes);
+                if (space != null)
+                {
+                    string destination = directory && target.Policy == SkinConflictPolicy.Overwrite ? dir : target.Folder;
+                    space.Add(destination, bytes);
+                }
+
+                // 执行时覆盖同名文件或目录均先备份，回滚依赖这份副本。
+                if (target.Policy != SkinConflictPolicy.Overwrite || (!file && !directory))
+                    continue;
+                long backup = 0;
+                if (file)
+                    backup = new FileInfo(dir).Length;
+                else if (space == null)
+                    backup = Util.DirectorySize(dir);
+                else
+                {
+                    // 正式检查不能把无法读取的目录当成空目录。
+                    foreach (string path in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+                        backup = checked(backup + new FileInfo(path).Length);
+                }
+                total = checked(total + backup);
+                if (space != null) space.Add(BackupGroup(target.Folder), backup);
             }
             return total;
         }
@@ -287,32 +317,31 @@ namespace WtSkin
 
         public static ImportResult Execute(ImportPlan plan, Action<long, long, string> progress, Func<bool> cancelled)
         {
-            ImportResult result = new ImportResult();
-            string skins = Config.UserSkinsDir;
-            if (!Directory.Exists(skins))
-            {
-                Directory.CreateDirectory(skins);
-            }
-            Config.EnsureDirs();
+            return Execute(plan, progress, cancelled, new ImportSpace(ImportSpace.Resolve));
+        }
 
-            long total = plan.TotalBytes;
+        internal static ImportResult Execute(ImportPlan plan, Action<long, long, string> progress,
+                                             Func<bool> cancelled, ImportSpace space)
+        {
+            ImportResult result = new ImportResult();
+            long total;
             try
             {
-                string rootPath = Path.GetPathRoot(Path.GetFullPath(skins));
-                if (!string.IsNullOrEmpty(rootPath))
+                // 确认窗口打开期间目标文件可能发生变化。
+                total = EstimateBytes(plan, space);
+                space.Check();
+                if (!Directory.Exists(Config.UserSkinsDir))
                 {
-                    DriveInfo drive = new DriveInfo(rootPath);
-                    if (drive.AvailableFreeSpace < total + total / 5)
-                    {
-                        string diskError = Lang.T("磁盘剩余空间不足，未开始写入（需要约 ", "Not enough free disk space; nothing written (need about ") + Util.HumanSize(total + total / 5) + Lang.T("）", ")");
-                        result.Failed.Add(diskError);
-                        AddOutcome(result, ImportOutcomeKind.Failed, "", "", "", diskError);
-                        return result;
-                    }
+                    Directory.CreateDirectory(Config.UserSkinsDir);
                 }
+                Config.EnsureDirs();
             }
-            catch
+            catch (Exception ex)
             {
+                string error = Lang.T("导入前检查失败，未开始导入：", "Import preflight failed before import: ") + ex.Message;
+                result.Failed.Add(error);
+                AddOutcome(result, ImportOutcomeKind.Failed, "导入", "", "", error);
+                return result;
             }
             long done = 0;
             result.Folders = plan.Targets.Count;
@@ -378,6 +407,7 @@ namespace WtSkin
                                 AddOutcome(result, ImportOutcomeKind.Failed, title, target.Folder, target.SkinName, fileBackupError);
                                 continue;
                             }
+                            done += new FileInfo(skinDir).Length;
                             modified = true;
                             File.SetAttributes(skinDir, FileAttributes.Normal);
                             File.Delete(Util.LongPath(skinDir));
@@ -667,6 +697,12 @@ namespace WtSkin
             }
         }
 
+        private static string BackupGroup(string templateFolder)
+        {
+            string templateName = Path.GetFileName(templateFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            return Path.Combine(Config.BackupDir, Util.SafeFileName(templateName));
+        }
+
         private static string MakeBackupDir(string templateFolder, string skinName)
         {
             string root = Config.BackupDir;
@@ -674,8 +710,7 @@ namespace WtSkin
             {
                 Directory.CreateDirectory(Util.LongPath(root));
             }
-            string templateName = Path.GetFileName(templateFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-            string group = Path.Combine(root, Util.SafeFileName(templateName));
+            string group = BackupGroup(templateFolder);
             if (!Directory.Exists(group))
             {
                 Directory.CreateDirectory(Util.LongPath(group));
@@ -802,6 +837,7 @@ namespace WtSkin
             SkinPackage package = target.Package;
             if (package.IsZip)
             {
+                long zipDone = 0;
                 using (ZipArchive zip = ZipFile.OpenRead(package.SourcePath))
                 {
                     for (int i = 0; i < package.Files.Count; i++)
@@ -811,7 +847,7 @@ namespace WtSkin
                             return false;
                         }
                         PackageEntry pe = package.Files[i];
-                        if (ImportValidation.IsWarn(pe.Rel) || IsForeignBlk(pe.Rel, target))
+                        if (!ShouldCopy(pe, target))
                         {
                             continue;
                         }
@@ -827,7 +863,7 @@ namespace WtSkin
                         using (Stream input = entry.Open())
                         using (FileStream output = OpenWriteWithRetry(dest))
                         {
-                            CopyStream(input, output, pe.Length, target, ref done, total, progress);
+                            CopyStream(input, output, pe.Length, target, ref zipDone, ref done, total, progress);
                         }
                     }
                 }
@@ -841,7 +877,7 @@ namespace WtSkin
                         return false;
                     }
                     PackageEntry pe = package.Files[i];
-                    if (ImportValidation.IsWarn(pe.Rel) || IsForeignBlk(pe.Rel, target))
+                    if (!ShouldCopy(pe, target))
                     {
                         continue;
                     }
@@ -908,6 +944,11 @@ namespace WtSkin
         }
 
         /// <summary>多型号合集包里，别的型号的 .blk 不往这个文件夹里放。</summary>
+        private static bool ShouldCopy(PackageEntry entry, ImportTarget target)
+        {
+            return !ImportValidation.IsWarn(entry.Rel) && !IsForeignBlk(entry.Rel, target);
+        }
+
         private static bool IsForeignBlk(string rel, ImportTarget target)
         {
             if (!rel.EndsWith(".blk", StringComparison.OrdinalIgnoreCase))
@@ -938,8 +979,17 @@ namespace WtSkin
             return rel;
         }
 
+        internal static void CountExtracted(int read, ref long fileDone, ref long zipDone, ref long done)
+        {
+            fileDone = checked(fileDone + read);
+            zipDone = checked(zipDone + read);
+            if (fileDone > SkinPackage.MaxSingleBytes || zipDone > SkinPackage.MaxTotalBytes)
+                throw new InvalidDataException(Lang.T("解压内容超过安全上限", "Extracted data exceeds the safety limit"));
+            done = checked(done + read);
+        }
+
         private static void CopyStream(Stream input, FileStream output, long expected,
-                                       ImportTarget target, ref long done, long total,
+                                       ImportTarget target, ref long zipDone, ref long done, long total,
                                        Action<long, long, string> progress)
         {
             byte[] buffer = new byte[1024 * 256];
@@ -947,13 +997,8 @@ namespace WtSkin
             int read;
             while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
             {
+                CountExtracted(read, ref fileDone, ref zipDone, ref done);
                 output.Write(buffer, 0, read);
-                fileDone += read;
-                done += read;
-                if (fileDone > SkinPackage.MaxSingleBytes || done > SkinPackage.MaxTotalBytes)
-                {
-                    throw new InvalidDataException("解压内容超过安全上限");
-                }
                 if (progress != null)
                 {
                     progress(done, total, target.Unit.Title);
