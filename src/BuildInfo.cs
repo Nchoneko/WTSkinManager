@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
@@ -13,6 +14,19 @@ namespace WtSkin
         private static bool _loaded;
         private static string _full = "";
         private static string _buildTime = "";
+        private static string _buildUtc = "";
+
+        public static DateTime BuildUtc
+        {
+            get
+            {
+                EnsureLoaded();
+                DateTime utc;
+                if (ReleaseDates.TryUtc(_buildUtc, out utc)) return utc;
+                return DateTime.TryParseExact(_buildTime, "yyyy/MM/dd HH:mm:ss", CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeLocal | DateTimeStyles.AdjustToUniversal, out utc) ? utc : DateTime.MinValue;
+            }
+        }
         private static string _version = "";
 
         public static string DisplayVersion
@@ -72,6 +86,7 @@ namespace WtSkin
                                 {
                                     _full = value;
                                 }
+                                else if (key == "buildUtc") _buildUtc = value;
                                 else if (key == "buildTime")
                                 {
                                     _buildTime = value;
@@ -96,7 +111,7 @@ namespace WtSkin
                 }
             }
             string[] parts = _full.Split('.');
-            string shortVersion = parts.Length >= 3 ? parts[0] + "." + parts[1] + "." + parts[2] : _full;
+            string shortVersion = parts.Length >= 3 && parts[0] != "0" ? parts[0] + "." + parts[1] + "." + parts[2] : _full;
             _version = "v" + shortVersion;
         }
     }

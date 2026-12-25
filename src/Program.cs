@@ -13,6 +13,13 @@ namespace WtSkin
         [STAThread]
         private static void Main(string[] args)
         {
+            // 自更新替换助手：最先处理，不加载任何界面（除失败提示框外）。
+            //   WTSkinManager.exe --update-helper <pid> <新exe> <安装目录> <旧版本>
+            if (args != null && args.Length >= 5 && args[0] == UpdateInstaller.HelperFlag)
+            {
+                UpdateInstaller.RunHelper(args[1], args[2], args[3], args[4]);
+                return;
+            }
             if (args != null && args.Length >= 1 && args[0] == "--diagnose")
             {
                 RunDiagnose(args.Length >= 2 ? args[1] : "");
@@ -25,33 +32,95 @@ namespace WtSkin
             }
 
             bool created;
-            using (Mutex mutex = new Mutex(true, "WTSkinManager.SingleInstance", out created))
+            bool uiReady = false;
+            Mutex mutex = new Mutex(true, "WTSkinManager.SingleInstance", out created);
+            if (!created)
             {
-                InstanceGuard.Attach(mutex);
-                if (!created)
-                {
-                    MessageBox.Show("战雷涂装管理器已经在运行了。", "战雷涂装管理器",
-                                    MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
-
+                // 已经有一个实例（常见于「更新时主程序还开着」）：先在深色弹窗里询问是否关闭，
+                // 关闭成功后再重新抢锁继续启动，而不是直接弹系统「已经在运行了」。
+                mutex.Dispose();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e)
-                {
-                    ShowCrash(e.Exception);
-                };
-                AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
-                {
-                    ShowCrash(e.ExceptionObject as Exception);
-                };
-
                 Config.InstallDir = Config.DetectInstallDir();
                 Config.Load();
                 Ui.SetTheme(Config.ThemeIndex);
-                // 全部界面动画关闭：淡入/滑入/分页过渡/浮层渐变都不再执行
-                Ui.Animations = false;
-                Ui.Init(Native.GetDpiScale() * (Config.ZoomPercent / 100f));
+                Ui.RefreshMotion();
+                Ui.Init(Native.GetDpiScale() * (Config.ZoomPercent / 100f), Config.ZoomPercent / 100f);
+                uiReady = true;
+
+                List<Process> running = RunningInstance.FindOthers();
+                bool closeThem = false;
+                if (running.Count > 0)
+                {
+                    using (CloseRunningAppForm form = new CloseRunningAppForm(running.Count))
+                    {
+                        closeThem = form.ShowDialog() == DialogResult.OK;
+                    }
+                    if (closeThem)
+                    {
+                        string closeError;
+                        if (!RunningInstance.CloseAll(running, out closeError))
+                        {
+                            MessageBox.Show(Lang.T("无法关闭正在运行的程序：\n\n", "Cannot close the running program:\n\n") + closeError +
+                                            Lang.T("\n\n请手动退出后重试。", "\n\nExit it manually and try again."), Lang.T("关闭失败", "Close failed"),
+                                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+                    }
+                }
+                if (!closeThem)
+                {
+                    return;
+                }
+                Thread.Sleep(500);
+                mutex = new Mutex(true, "WTSkinManager.SingleInstance", out created);
+                if (!created)
+                {
+                    MessageBox.Show(Lang.T("战雷涂装管理器已经在运行了。", "WTSkinManager is already running."), Lang.T("战雷涂装管理器", "WTSkinManager"),
+                                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+            }
+            using (mutex)
+            {
+                InstanceGuard.Attach(mutex);
+                if (!uiReady)
+                {
+                    Application.EnableVisualStyles();
+                    Application.SetCompatibleTextRenderingDefault(false);
+                    Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e)
+                    {
+                        ShowCrash(e.Exception);
+                    };
+                    AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
+                    {
+                        ShowCrash(e.ExceptionObject as Exception);
+                    };
+
+                    Config.InstallDir = Config.DetectInstallDir();
+                    Config.Load();
+                    Ui.SetTheme(Config.ThemeIndex);
+                    Ui.RefreshMotion();
+                    Ui.Init(Native.GetDpiScale() * (Config.ZoomPercent / 100f), Config.ZoomPercent / 100f);
+                }
+
+                // 首次使用必须同意用户协议；拒绝则直接退出。
+                if (!Config.AgreementAccepted)
+                {
+                    using (AgreementForm agreement = new AgreementForm())
+                    {
+                        if (agreement.ShowDialog() != DialogResult.OK)
+                        {
+                            return;
+                        }
+                    }
+                    Config.AgreementAccepted = true;
+                    Config.AgreementVersion = AgreementForm.Version;
+                    Config.Save();
+                }
+
+                // 上次自更新失败回滚过：启动时提示一次（读完即删）。
+                UpdateInstaller.ShowRollbackNotice();
 
                 bool installed = File.Exists(Config.InstalledFlag);
                 if (!installed)
@@ -101,6 +170,12 @@ namespace WtSkin
                     DataFiles.CheckAndReport();
                 }
 
+                if (UpdateInstaller.ExitRequested)
+                {
+                    // 设置页点了「立即更新」：替换助手已经接手，这里直接退出进程。
+                    return;
+                }
+
                 NameMap.EnsureFile();
                 if (args != null && Array.IndexOf(args, "--manager") >= 0)
                 {
@@ -133,8 +208,8 @@ namespace WtSkin
             catch (Exception ex)
             {
                 InstallLog.Write("管理员安装失败：" + ex.Message);
-                MessageBox.Show("用管理员身份也没能写入：\n\n" + ex.Message + "\n\n" + Installer.EnvironmentHint(),
-                                "安装失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(Lang.T("用管理员身份也没能写入：\n\n", "Writing failed even with administrator rights:\n\n") + ex.Message + "\n\n" + Installer.EnvironmentHint(),
+                                Lang.T("安装失败", "Installation failed"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
             try
@@ -146,8 +221,8 @@ namespace WtSkin
             }
             catch (Exception ex)
             {
-                MessageBox.Show("安装完成，但没能自动启动：\n\n" + ex.Message + "\n\n请手动打开 " + exe,
-                                "安装完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(Lang.T("安装完成，但没能自动启动：\n\n", "Installation completed but auto-launch failed:\n\n") + ex.Message + Lang.T("\n\n请手动打开 ", "\n\nPlease open manually: ") + exe,
+                                Lang.T("安装完成", "Installation complete"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
 
@@ -285,9 +360,9 @@ namespace WtSkin
             catch
             {
             }
-            string text = ex == null ? "发生未知错误。" : ex.Message;
-            MessageBox.Show("程序遇到一个问题：\n\n" + text + "\n\n详细信息已写入日志。",
-                            "战雷涂装管理器", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            string text = ex == null ? Lang.T("发生未知错误。", "An unknown error occurred.") : ex.Message;
+            MessageBox.Show(Lang.T("程序遇到一个问题：\n\n", "The program encountered a problem:\n\n") + text + Lang.T("\n\n详细信息已写入日志。", "\n\nDetails were written to the log."),
+                            Lang.T("战雷涂装管理器", "WTSkinManager"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 }

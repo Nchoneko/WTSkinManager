@@ -112,6 +112,49 @@ $bigPkg = $analyze.Invoke($null, [object[]]@([string]$big))
 Expect $bigPkg.Ready $false 'oversized zip rejected'
 if ($bigPkg.Error -notmatch '安全上限') { Write-Host ('FAIL oversized error: ' + $bigPkg.Error); $fail++ } else { Write-Host 'PASS oversized error text' }
 
+
+# ---- 导入前清空：只清内容、保留文件夹，越界目录拒绝 ----
+$gameField = $config.GetField('GameDir', [Reflection.BindingFlags]'Public,Static')
+$oldGame = $gameField.GetValue($null)
+$tmpGame = Join-Path $env:TEMP ('wtsm-clear-' + [Guid]::NewGuid().ToString('N'))
+$userSkins = Join-Path $tmpGame 'UserSkins'
+$target = Join-Path $userSkins 'unit_test'
+New-Item -ItemType Directory -Force (Join-Path $target 'sub') | Out-Null
+[IO.File]::WriteAllText((Join-Path $target 'old.blk'),'old')
+[IO.File]::WriteAllText((Join-Path $target 'sub\old.png'),'old')
+$gameField.SetValue($null, $tmpGame)
+$clear = $importer.GetMethod('ClearFolder', [Reflection.BindingFlags]'NonPublic,Static')
+$clear.Invoke($null, [object[]]@([string]$target))
+Expect (Test-Path $target) $true 'target folder kept'
+Expect ((Get-ChildItem $target -Force | Measure-Object).Count) 0 'target cleared'
+$outside = Join-Path $env:TEMP ('wtsm-outside-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force $outside | Out-Null
+try {
+    $clear.Invoke($null, [object[]]@([string]$outside))
+    Write-Host 'FAIL clear outside accepted'; $script:fail++
+} catch { Write-Host 'PASS clear rejects outside path' }
+Remove-Item -Recurse -Force $tmpGame,$outside -ErrorAction SilentlyContinue
+$gameField.SetValue($null, $oldGame)
+
+
+# ---- 旧版外部清单：自动归档且不再弹窗 ----
+$installField2 = $config.GetField('InstallDir', [Reflection.BindingFlags]'Public,Static')
+$oldInstall2 = $installField2.GetValue($null)
+$tmpInstall2 = Join-Path $env:TEMP ('wtsm-data-' + [Guid]::NewGuid().ToString('N'))
+$vehDir = Join-Path $tmpInstall2 'assets\vehicles'
+New-Item -ItemType Directory -Force $vehDir | Out-Null
+[IO.File]::WriteAllText((Join-Path $vehDir 'manifest.json'), '{"dataVersion":"2026.11.08.1"}')
+$installField2.SetValue($null, $tmpInstall2)
+$dataType = $asm.GetType('WtSkin.DataFiles')
+$checkMethod = $dataType.GetMethod('Check', [Reflection.BindingFlags]'Public,Static')
+$result = $checkMethod.Invoke($null, $null)
+$legacy = Get-ChildItem $vehDir -Filter 'manifest.legacy-*.json'
+Expect ($null -eq (Get-Item (Join-Path $vehDir 'manifest.json') -ErrorAction SilentlyContinue)) $true 'legacy manifest renamed'
+Expect ($legacy.Count -ge 1) $true 'legacy backup exists'
+Expect ([string]::IsNullOrEmpty($result.Warning)) $true 'no warning popup needed'
+$installField2.SetValue($null, $oldInstall2)
+Remove-Item -Recurse -Force $tmpInstall2 -ErrorAction SilentlyContinue
+
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 if ($fail -gt 0) { Write-Host ("SECURITY TESTS FAILED: " + $fail); exit 1 }
 Write-Host 'SECURITY TESTS OK'

@@ -2,8 +2,8 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File build/check-version.ps1
 #
-# AssemblyInfo 使用四段版本（3.9.1.0），package.json 使用三段（3.9.1）；
-# 约定：package.json 的 version 必须等于 AssemblyVersion 的前三段。
+# AssemblyInfo 使用四段版本（0.3.9.1），package.json 使用四段（0.3.9.1）；
+# 约定：0.x.x.x 使用完整四段，过渡版使用前三段。
 # 校验失败时退出码为 1，构建脚本会因此中止。
 
 param(
@@ -38,7 +38,7 @@ $parts = $assemblyVersion.Split('.')
 if ($parts.Count -lt 3) {
     throw "AssemblyVersion($assemblyVersion) 至少需要三段"
 }
-$shortVersion = ($parts[0..2] -join '.')
+$shortVersion = if ($parts[0] -eq '0') { $assemblyVersion } else { ($parts[0..2] -join '.') }
 
 $package = Get-Content -Raw -Encoding UTF8 $packagePath | ConvertFrom-Json
 $packageVersion = [string]$package.version

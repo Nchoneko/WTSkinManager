@@ -20,9 +20,13 @@ namespace WtSkin
         {
             get
             {
-                if (Vehicle != null && !string.IsNullOrEmpty(Vehicle.Zh))
+                if (Vehicle != null)
                 {
-                    return Vehicle.Zh;
+                    string name = Lang.English ? Vehicle.En : Vehicle.Zh;
+                    if (!string.IsNullOrEmpty(name))
+                    {
+                        return name;
+                    }
                 }
                 if (!string.IsNullOrEmpty(UnitId))
                 {
@@ -50,6 +54,10 @@ namespace WtSkin
         {
             get
             {
+                if (Lang.English && Vehicle != null && !string.IsNullOrEmpty(Vehicle.En))
+                {
+                    return Vehicle.En;
+                }
                 // 以涂装文件夹里的 slug 为主键（Vehicle 可能按名称匹配到别的 id，导致配置表命中不到）
                 string byUnit = NameMap.Short(UnitId, Vehicle == null ? FullName : Vehicle.Zh, FullName);
                 if (!string.IsNullOrEmpty(byUnit))
@@ -78,7 +86,7 @@ namespace WtSkin
 
         public string StatusText
         {
-            get { return Disabled ? "已禁用" : "已启用"; }
+            get { return Disabled ? Lang.T("已禁用", "Disabled") : Lang.T("已启用", "Enabled"); }
         }
     }
 
@@ -113,12 +121,12 @@ namespace WtSkin
                 {
                     continue;
                 }
-                bool disabled = name.EndsWith(BanSuffix, StringComparison.OrdinalIgnoreCase);
-                string baseName = disabled ? name.Substring(0, name.Length - BanSuffix.Length) : name;
+                // 不再读写 .BAN：后缀目录按普通涂装处理，名称保持原样。
+                string baseName = name;
                 InstalledSkin skin = new InstalledSkin();
                 skin.Folder = name;
                 skin.Path = dirs[i];
-                skin.Disabled = disabled;
+                skin.Disabled = false;
                 skin.UnitId = ParseUnit(baseName);
                 if (skin.UnitId.Length > 0)
                 {
@@ -155,7 +163,7 @@ namespace WtSkin
                 }
                 if (VehicleDb.Find(id) != null)
                 {
-                    return id;
+                    return VehicleDb.CanonicalId(id);
                 }
             }
             if (VehicleDb.Find(name) != null)
@@ -187,7 +195,7 @@ namespace WtSkin
                 }
                 if (Directory.Exists(target))
                 {
-                    error = "目标目录已存在：" + target;
+                    error = Lang.T("目标目录已存在：", "Target folder already exists: ") + target;
                     return false;
                 }
                 Directory.Move(skin.Path, target);
@@ -228,7 +236,7 @@ namespace WtSkin
                 }
                 if (Directory.Exists(target))
                 {
-                    error = "目标目录已存在：" + target;
+                    error = Lang.T("目标目录已存在：", "Target folder already exists: ") + target;
                     return false;
                 }
                 Directory.Move(skin.Path, target);

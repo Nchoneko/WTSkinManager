@@ -1,7 +1,7 @@
 # 战雷涂装管理器 · 载具名称表（slug<TAB>中文名<TAB>英文名）
 # schemaVersion=1
-# dataVersion=2026.11.08.1
-# count=3683
+# dataVersion=2026.12.16.1
+# count=3758
 Destroyer_USSR_Type7	驱逐舰	Destroyer
 Ki_84	四式战	Ki-84
 TribalDestroyer	部族级驱逐舰	Tribal Destroyer
@@ -1108,7 +1108,7 @@ germ_s_700_s_701	S 700 型快艇 S 701 号	S-700-class, S-701
 germ_s_700_s_706	S-700-class, S-706	S-700-class, S-706
 germ_schutze_class	射手座级扫雷艇“射手座”号 (M1062)	Schütze-class, Schütze (M1062)
 germ_schutzenpanzer_puma	步兵战车 美洲狮	Schützenpanzer Puma
-germ_schutzenpanzer_puma_vjtf	步兵战车 美洲狮 (VJTF 标准)	Schützenpanzer Puma VJTF
+germ_schutzenpanzer_puma_vjtf	步兵战车 美洲狮（VJTF 标准）	Schützenpanzer Puma VJTF
 germ_schutzenpanzer_puma_vjtf_mod	步兵战车 美洲狮 (VJTF 标准) u14	Schützenpanzer Puma VJTF u14
 germ_sdkfz_221_s_pz_b_41	机枪型轻型装甲侦察车 (221 号特种车辆)/sPzB 41	le.Pz.Sp.Wg. (s.Pz.B.41) Sd.Kfz.221
 germ_sdkfz_222	轻型装甲侦察车 B 型 (5 批次)/20 毫米机炮	le.Pz.Sp.Wg. (2 cm) Ausf.B 5.Serie
@@ -3685,3 +3685,78 @@ z_19e	直-19E	Z-19E
 z_9w	直-9W	Z-9W
 z_9wa	直-9WA	Z-9WA
 zeppelin	齐柏林 LZ 62 (L 30) R	Zeppelin LZ 62 (L 30) R
+us_stingray_2	魟鱼 II	Stingray II
+germ_leopard_2a8	豹2A8	Leopard 2A8
+ussr_btr_90_2004	BTR-90	BTR-90
+uk_olifant_optimering	象式 Mk.1B 优化型	Olifant Mk.1B Optimering
+jp_bmp_3f	BMP-3F	BMP-3F
+cn_zbd_04	ZBD04	ZBD04
+it_v_4_straussler	V-4/40	V-4/40
+it_lancia_flak38	蓝旗亚 3Ro（防空）	Lancia 3Ro (Flak.)
+fr_prtl	猎豹 PRTL	Cheetah PRTL
+sw_leopard_2a8no	豹2A8NO	Leopard 2A8NO
+sw_pv_m39	Pbil m/39	Pbil m/39
+f_15ex	F-15EX	F-15EX
+fa_18d_late	F/A-18D	F/A-18D
+su_15tm	苏-15TM	Su-15TM
+fulmar_mk2	海燕 Mk.II	Fulmar Mk.II
+firefly_mk1_thailand	萤火虫 F.Mk.I（泰国）	Firefly F.Mk.I (Thailand)
+b_33_indonesia	B-33（印度尼西亚）	B-33 (Indonesia)
+q_5d	强-5D	Q-5D
+saab_jas39_pre_serie	JAS39-5	JAS39-5
+f_15ia	F-15IA 雷霆 II	F-15IA Ra'am II
+aw_249_pre_serie	AW249 凤凰	AW249 Fenice
+f_35a	F-35A 闪电 II	F-35A
+f_35a_germany	◄F-35A 闪电 II	◄F-35A
+f_35a_raaf	▄F-35A 闪电 II	▄F-35A
+f_35a_japan	▅F-35A 闪电 II	▅F-35A
+f_35a_italy	▄F-35A 闪电 II	▄F-35A
+f_35a_netherlands	◘F-35A 闪电 II	◘F-35A
+f_35a_finland	▄F-35A 闪电 II	▄F-35A
+f_35i_adir	F-35I 强大	F-35I Adir
+p_35a	P-35A	P-35A
+f_4f_kws_lv_wtd61	◄F-4F 作战效能提升-防空型 (ICE) 鬼怪 II 国防军航空装备测试中心	◄F-4F KWS LV (ICE) Phantom II WTD61
+f_16bm_indonesia	◥F-16BM Block 20 eMLU 战隼	◥F-16BM Block 20 eMLU Fighting Falcon
+j_15	歼-15 飞鲨	J-15 Flying Shark
+j_35	歼-35 蓝鲨	J-35 Blue Shark
+mig_29k_india	▄米格-29K	▄MiG-29K
+mig_29m2_egypt	米格-29M2	▄MiG-29M2
+mirage_2000_9ead_uae	幻影 2000-9EAD	▄Mirage 2000-9EAD
+r_38_belgium	▄R-38	▄R-38
+spad_13_event	SPAD S.XIII	SPAD S.XIII
+su_22m4_iriaf	▄苏-22M4	▄Su-22M4
+su_35s	苏-35S	Su-35S
+sw_aero_mr_vp	MR-VP	MR-VP
+us_m1134	反坦克导弹载具 M1134	Antitank Guided Missile Vehicle M1134
+us_himag	高机动性/敏捷性试验车	High Mobility/Agility Vehicle
+germ_leopard_1a3	豹 A3A1	Leopard A3A1
+ussr_t_80bv_rm	T-80BV-RM	T-80BV-RM
+jp_mmpm	中距离多用途导弹 (MMPM) 运载车	Middle-range Multi-Purpose Missile
+cn_vn_20	VN20	VN20
+it_c1_ariete_hitfact_mk2	C1 公羊 (HITFACT Mk.II 炮塔)	C1 Ariete Hitfact Mk.2
+fr_vbci_philoctetes	步兵装甲战斗载具 2 型 (T40 炮塔模块)	VBCI/T40
+ussr_aero_nkl_26	NKL-26	NKL-26
+ussr_aero_nkl_26_42	NKL-26-42	NKL-26-42
+cn_t_34_85_tpo_50	␗T-34-85/TPO-50	T-34-85 (TPO-50)
+cn_frigate_type054a	054A 型	Type 054A
+fr_destroyer_jurien_de_la_graviere_class_duchaffault	朱里安·德·拉·格拉维埃及驱逐舰“杜-查福德”号 (1948)	Jurien de la Gravière-class, Jurien de la Gravière, 1948
+germ_sub_type_21	XXI 型潜艇	Type XXI
+germ_sub_type_7b	VIIB 型潜艇 U-45 号	Type VIIB, U-45, 1939
+germ_sub_type_7c_41	VIIC/41 型潜艇 U-292 号	Type VIIC/41, U-292, 1943
+germ_sub_type_9c_40	IXC/40 型潜艇 U-167 号	Type IXC/40, U-167, 1942
+germ_type148_marder	148 型 (虎级) 导弹攻击快艇“黄鼠狼”号 (S44)	Tiger-class, Marder (S44)
+jp_destroyer_akizuki1959	秋月型驱逐舰“秋月”号 (DD161, 1960)	Akizuki class, JDS Akizuki, 1960
+uk_battleship_king_georg_v	英王乔治五世级战列舰“英王乔治五世”号 (41, 1945)	King George V-class, HMS King George V (41), 1945
+us_cruiser_juneau_class	朱诺级防空巡洋舰“朱诺”号 (CLAA-119, 1952)	Juneau-class, USS Juneau (CLAA-119), 1952
+us_mark6	Mark VI 巡逻艇	Mark VI patrol boat
+us_pce_842_class	PCE-842 级巡逻护航舰 PCE-842 号	PCE-842-class, PCE-842
+us_sub_cachalot	抹香鲸级潜艇“抹香鲸”号 (SS-170, 1939)	Cachalot-class, USS Cachalot (SS-170), 1939
+us_sub_dolphin	海豚级潜艇“海豚”号 (SS-169, 1940)	Dolphin-class, USS Dolphin (SS-169), 1940
+us_sub_plunger	鼠海豚级潜艇“潜水者”号 (SS-179, 1943)	Porpoise-class, USS Plunger (SS-179), 1943
+us_sub_porpoise	鼠海豚级潜艇“鼠海豚”号 (SS-172, 1942)	Porpoise-class, USS Porpoise (SS-172), 1942
+us_sub_tang	刺尾鲷级潜艇“刺尾鲷”号 (SS-306)	Tang-class, USS Tang (SS-306)
+ussr_tk_1003	S 14 型快艇 TK-1003 号	S-14-class, TK-1003
+us_ai_coastal_asm_hcds_harpoon	“鱼叉”岸防导弹系统	HCDS "Harpoon" coastal defense missile system
+ussr_ai_coastal_asm_3k60_bal	3K60 舞会 岸防导弹系统	3K60 "Bal" coastal defense missile system
+ussr_ai_coastal_asm_4k51_rubezh	4K51 边界 岸防导弹系统	4K51 "Rubezh" coastal defense missile system
+ussr_ai_tbm_9k72_elbrus	9K72 厄尔布鲁士 战术弹道导弹	9K72 "Elbrus" tactical ballistic missile

@@ -1,6 +1,6 @@
 ﻿# 从 CHANGELOG.md 抽取指定版本的说明，生成 out/release-notes.md 供 GitHub Release 使用。
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File build/release-notes.ps1 -Tag v3.9.1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File build/release-notes.ps1 -Tag v0.3.9.1
 #
 # 未指定 Tag 时读取环境变量 GITHUB_REF_NAME；找不到对应版本时输出兜底说明。
 
@@ -12,14 +12,14 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 
 if ([string]::IsNullOrWhiteSpace($Tag)) { $Tag = $env:GITHUB_REF_NAME }
-if ([string]::IsNullOrWhiteSpace($Tag)) { throw '缺少 -Tag（例如 v3.9.1）' }
+if ([string]::IsNullOrWhiteSpace($Tag)) { throw '缺少 -Tag（例如 v0.3.9.1）' }
 
 $version = $Tag.TrimStart('v', 'V')
 $changelogPath = Join-Path $Root 'CHANGELOG.md'
 if (-not (Test-Path $changelogPath)) { throw "缺少 $changelogPath" }
 
 $text = Get-Content -Raw -Encoding UTF8 $changelogPath
-$pattern = '(?ms)^##\s+([0-9]+\.[0-9]+\.[0-9]+)[^\r\n]*\r?\n(.*?)(?=^##\s|\z)'
+$pattern = '(?ms)^##\s+([0-9]+(?:\.[0-9]+){2,3})[^\r\n]*\r?\n(.*?)(?=^##\s|\z)'
 $found = [regex]::Matches($text, $pattern)
 $body = $null
 $matchedVersion = $null
