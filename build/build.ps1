@@ -146,7 +146,7 @@ $asmText = Get-Content -Raw -Encoding UTF8 (Join-Path $SrcDir 'AssemblyInfo.cs')
 $asmMatch = [regex]::Match($asmText, 'AssemblyVersion\("([0-9]+(?:\.[0-9]+){1,3})"\)')
 if (-not $asmMatch.Success) { throw 'src\AssemblyInfo.cs 里找不到 AssemblyVersion' }
 $buildVersion = $asmMatch.Groups[1].Value
-$shortVersion = if ($buildVersion.StartsWith('0.')) { $buildVersion } else { ($buildVersion.Split('.')[0..2] -join '.') }
+$shortVersion = if ($buildVersion -eq '3.9.36.0') { '3.9.36' } else { $buildVersion }
 
 # ---------------- 图标清单 ----------------
 Write-Step '校验载具图标清单'
@@ -293,9 +293,9 @@ foreach ($line in Get-Content -Encoding UTF8 $ChangelogPath) {
     if ($line -match '^##\s+(\d+(?:\.\d+){1,3})') { $changelogVersions += $matches[1] }
 }
 $updateShort = @()
-foreach ($version in $updateVersions) { $updateShort += $(if ($version.StartsWith('0.')) { $version } else { ($version.Split('.')[0..2] -join '.') }) }
+foreach ($version in $updateVersions) { $updateShort += $(if ($version -eq '3.9.36.0') { '3.9.36' } else { $version }) }
 $changelogShort = @()
-foreach ($version in $changelogVersions) { $changelogShort += $(if ($version.StartsWith('0.')) { $version } else { ($version.Split('.')[0..2] -join '.') }) }
+foreach ($version in $changelogVersions) { $changelogShort += $(if ($version -eq '3.9.36.0') { '3.9.36' } else { $version }) }
 foreach ($version in $updateShort) {
     if ($changelogShort -notcontains $version) {
         throw ("updates.dat 的版本 $version 在 CHANGELOG.md 里没有对应 ## 段落")

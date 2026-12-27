@@ -6,14 +6,25 @@
 
 ---
 
+## 1.0.0.1 — 2026-12-27
+
+### WinUI 3
+
+- 迁移主窗口、涂装管理、导入、语音包和设置，恢复载具卡片、网站入口及四列宽屏布局。
+- Migrated the main window, skin management, imports, voice packs and settings to WinUI 3, with vehicle cards, site links and a four-column layout.
+- 优化窗口拉伸，改善标题栏按钮对比度。导入可分块取消，异常退出后可恢复。
+- Improved window resizing and caption contrast. Imports support cancellation and crash recovery.
+- 采用四段版本号，Windows x64 安装包包含运行时。3.9.36 按发布日期识别更新，3.9.35 及更早版本需手动安装。
+- The Windows x64 installer includes the runtime. Version 3.9.36 detects updates by publication date. Earlier clients require manual installation.
+
 ## 3.9.36 — 2026-12-25
 
 ### 更新与版本迁移 / Updates and version migration
 
 - 自动检查按正式 Release 的 UTC 发布日期判断更新，忽略草稿和预发布。相同版本不再重复提示。
 - Automatic checks use UTC publication dates for stable releases, excluding drafts and prereleases. The current version is never offered again.
-- 3.9.36 是旧三段格式的过渡版。历史版本统一加前缀 0，之后使用 0.x.x.x 四段格式。
-- Version 3.9.36 is the transition release. Historical versions gain a leading zero, and future versions use 0.x.x.x.
+- 3.9.36 是旧三段格式的过渡版。历史版本统一加前缀 0。
+- Version 3.9.36 is the transition release. Historical versions gain a leading zero.
 - 新增语音包导入、卡片管理、启用与禁用、信息编辑和封面缓存。
 - Added voice pack imports, cards, enable and disable controls, metadata editing and cover caching.
 

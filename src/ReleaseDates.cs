@@ -40,6 +40,8 @@ namespace WtSkin
         {
             DateTime published;
             string path = Path.Combine(Config.InstallDir, FileName);
+            if (Path.GetFileName(Config.CurrentExe).Equals("WTSkinManager.WinUI.exe", StringComparison.OrdinalIgnoreCase))
+                path = Path.Combine(Config.ExeDir, FileName);
             if (AppInfo.AppVersion.IsSame(SemVer.ParseOrUnknown(Ini.Read(path, "version"))) &&
                 TryUtc(Ini.Read(path, "publishedAt"), out published) &&
                 string.Equals(Ini.Read(path, "sha256"), UpdateDownloader.HashFile(Config.CurrentExe), StringComparison.OrdinalIgnoreCase))

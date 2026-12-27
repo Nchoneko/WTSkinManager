@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading;
 using System.Windows.Forms;
+using MethodInvoker = System.Windows.Forms.MethodInvoker;
 
 namespace WtSkin
 {
@@ -2904,7 +2905,8 @@ namespace WtSkin
         private readonly FlatButton _cancel;
         private long _done;
         private long _total;
-        private bool _cancelRequested;
+        private volatile bool _cancelRequested;
+        private bool _finished;
 
         public ImportResult Result;
 
@@ -2936,14 +2938,25 @@ namespace WtSkin
 
             MakeLabel(Lang.T("导入过程中请不要关闭游戏目录里的文件夹。", "Do not close folders in the game directory during import."), 24, 118, 500, 20, Ui.Small, Ui.TextFaint);
             _cancel = MakeButton(Lang.T("取消", "Cancel"), 434, 150, 104, false);
-            _cancel.Click += delegate
-            {
-                _cancelRequested = true;
-                _cancel.Enabled = false;
-                _cancel.Text = Lang.T("正在停止…", "Stopping…");
-            };
-
+            _cancel.Click += delegate { RequestCancel(); };
             Shown += delegate { Start(plan); };
+        }
+
+        private void RequestCancel()
+        {
+            _cancelRequested = true;
+            _cancel.Enabled = false;
+            _cancel.Text = Lang.T("正在停止…", "Stopping…");
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e);
+            if (!_finished && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                RequestCancel();
+            }
         }
 
         private void Start(ImportPlan plan)
@@ -3011,6 +3024,7 @@ namespace WtSkin
             {
                 BeginInvoke((MethodInvoker)delegate
                 {
+                    _finished = true;
                     Result = result;
                     DialogResult = DialogResult.OK;
                     Close();

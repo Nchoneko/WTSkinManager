@@ -1,7 +1,4 @@
-// PowerShell from the repo root, after building the project:
-// $refs = 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll' | ForEach-Object { "/r:$_" }
-// & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /codepage:65001 /target:exe /main:ImporterTests /out:out/ImporterTests.exe $refs (Get-ChildItem src/*.cs).FullName (Resolve-Path tools/importer-tests.cs).Path
-// if ($LASTEXITCODE -eq 0) { & out/ImporterTests.exe }
+// Run tools/run-regressions.ps1 from PowerShell.
 using System;
 using System.IO;
 using System.IO.Compression;
@@ -143,8 +140,8 @@ internal static class ImporterTests
             Check(result.Failed.Count == 1 && result.Failed[0].Contains(gameShort ? "D:" : "C:") &&
                 File.ReadAllText(old) == "original" && result.Bytes == 0, "preflight preserves old files " + gameShort);
         }
-        int calls = 0;
-        result = Importer.Execute(plan, null, () => ++calls == 3);
+        bool stop = false;
+        result = Importer.Execute(plan, (done, total, name) => { if (done == 11) stop = true; }, () => stop);
         Check(result.Failed.Count == 1 && File.ReadAllText(old) == "original" &&
             result.Bytes == 21, "cancel after first entry restores previous files");
         plan.Targets[0].Package.Files[1].ZipIndex = 100;
@@ -158,8 +155,116 @@ internal static class ImporterTests
         Check(result.Done.Count == 1 && result.Bytes == 12 && !File.Exists(old), "single ZIP overwrite");
     }
 
-    public static int Main()
+    private static void InterruptedSkin(string root)
     {
+        string name = "interrupted";
+        string folder = Path.Combine(Config.UserSkinsDir, "template_unit");
+        string skin = Path.Combine(folder, name);
+        Directory.CreateDirectory(skin);
+        File.WriteAllText(Path.Combine(skin, "old.dds"), "original");
+        var child = new System.Diagnostics.ProcessStartInfo(
+            typeof(ImporterTests).Assembly.Location, "--interrupt \"" + root + "\" \"" + Config.InstallDir + "\"");
+        child.UseShellExecute = false;
+        using (var process = System.Diagnostics.Process.Start(child))
+        {
+            process.WaitForExit();
+            Check(process.ExitCode == 73 && Recovery.Pending && File.Exists(Path.Combine(skin, "unit.blk")),
+                "abrupt exit leaves recoverable operation");
+        }
+        string saved = Recovery.Restore();
+        Check(!Recovery.Pending && File.ReadAllText(Path.Combine(skin, "old.dds")) == "original" &&
+            File.Exists(Path.Combine(saved, "unit.blk")), "restart restores skin and preserves interrupted files");
+
+        string fresh = Path.Combine(folder, "fresh");
+        Recovery.BeginSkin(fresh, null, false);
+        Directory.CreateDirectory(fresh);
+        File.WriteAllText(Path.Combine(fresh, "new.dds"), "partial");
+        saved = Recovery.Restore();
+        Check(!Directory.Exists(fresh) && File.Exists(Path.Combine(saved, "new.dds")), "new skin recovery");
+        string outside = Path.Combine(root, "outside");
+        Directory.CreateDirectory(outside);
+        Recovery.BeginSkin(outside, null, false);
+        bool blocked = false;
+        try { Recovery.Restore(); }
+        catch (InvalidDataException) { blocked = true; }
+        Check(blocked && Directory.Exists(outside) && Recovery.Pending, "out-of-scope recovery refused");
+        Recovery.Complete();
+    }
+
+    private static void InterruptedVoice()
+    {
+        var library = new VoiceLibrary(Config.GameDir);
+        string source = VoiceFiles.ModDirectory(Config.GameDir);
+        Directory.CreateDirectory(source);
+        var pack = VoicePack.Imported("sample.zip");
+        pack.Files.Add("sample.bank");
+        pack.Files.Add("sample.assets.bank");
+        foreach (string name in pack.Files) File.WriteAllText(Path.Combine(source, name), name);
+        library.Record(new[] { pack });
+        pack = library.Scan()[0];
+        string index = Directory.GetFiles(Config.InstallDir, "packs.json", SearchOption.AllDirectories)[0];
+        string target = library.DisabledFolder(pack);
+        Directory.CreateDirectory(target);
+        Recovery.BeginVoice(pack, source, index);
+        File.Move(Path.Combine(source, pack.Files[0]), Path.Combine(target, pack.Files[0]));
+        File.WriteAllText(Path.Combine(source, pack.Files[0]), "conflict");
+        bool blocked = false;
+        try { Recovery.Restore(); }
+        catch (IOException) { blocked = true; }
+        Check(blocked && Recovery.Pending && File.Exists(Path.Combine(target, pack.Files[0])),
+            "voice collision blocks recovery without overwriting");
+        File.Delete(Path.Combine(source, pack.Files[0]));
+        Recovery.Restore();
+        Check(!Recovery.Pending && library.Scan()[0].Enabled &&
+            File.ReadAllText(Path.Combine(source, pack.Files[0])) == pack.Files[0], "partial voice switch restored");
+        library.Toggle(library.Scan()[0]);
+        Check(!Recovery.Pending && !library.Scan()[0].Enabled, "disable clears journal");
+        library.Toggle(library.Scan()[0]);
+        Check(!Recovery.Pending && library.Scan()[0].Enabled, "enable clears journal");
+    }
+
+    private static void ChunkCancel(string folder, bool zip)
+    {
+        string name = zip ? "large-zip" : "large-folder";
+        string path = Path.Combine(Config.InstallDir, name + (zip ? ".zip" : ".dds"));
+        byte[] bytes = new byte[768 * 1024];
+        new Random(42).NextBytes(bytes);
+        if (zip)
+        {
+            using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
+            using (var output = archive.CreateEntry("texture.dds").Open()) output.Write(bytes, 0, bytes.Length);
+        }
+        else File.WriteAllBytes(path, bytes);
+        var package = new SkinPackage { IsZip = zip, SourcePath = path, TotalBytes = bytes.Length };
+        package.Files.Add(new PackageEntry { Rel = "texture.dds", FullPath = path, Length = bytes.Length, ZipIndex = 0 });
+        var target = new ImportTarget { Folder = folder, SkinName = name, Package = package,
+            Policy = SkinConflictPolicy.Overwrite, Unit = new DetectedUnit { UnitId = "unit" } };
+        Directory.CreateDirectory(target.TargetDir);
+        string old = Path.Combine(target.TargetDir, "old.dds");
+        File.WriteAllText(old, "original");
+        var plan = new ImportPlan();
+        plan.Targets.Add(target);
+        bool cancel = false, restoring = false;
+        var result = Importer.Execute(plan, (done, total, current) => {
+            if (done >= 256 * 1024) cancel = true;
+            if (current.Contains("恢复")) restoring = true;
+        }, () => cancel);
+        Check(result.Failed.Count == 1 && result.Bytes == 256 * 1024 + 16 && restoring &&
+            File.ReadAllText(old) == "original" && !File.Exists(Path.Combine(target.TargetDir, "texture.dds")) &&
+            !Recovery.Pending, "cancel inside " + name);
+    }
+
+    public static int Main(string[] args)
+    {
+        if (args.Length == 3 && args[0] == "--interrupt")
+        {
+            Config.GameDir = Path.Combine(args[1], "game");
+            Config.InstallDir = args[2];
+            var plan = new ImportPlan();
+            plan.Targets.Add(Target(Path.Combine(Config.UserSkinsDir, "template_unit"), "interrupted"));
+            Importer.Execute(plan, (done, total, name) => { if (done == 9) Environment.Exit(73); }, null);
+            return 1;
+        }
         string root = Path.Combine(Path.GetTempPath(), "wtsm-import-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         Config.InstallDir = Path.Combine(Path.GetDirectoryName(typeof(ImporterTests).Assembly.Location), Path.GetFileName(root));
@@ -168,8 +273,18 @@ internal static class ImporterTests
             CountLimits();
             DiskLimits();
             Import(root);
+            string folder = Path.Combine(Config.UserSkinsDir, "template_unit");
+            ChunkCancel(folder, true);
+            ChunkCancel(folder, false);
+            InterruptedSkin(root);
+            InterruptedVoice();
             Console.WriteLine("PASS " + passed + " checks");
             return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("FAIL " + ex.Message);
+            return 1;
         }
         finally
         {

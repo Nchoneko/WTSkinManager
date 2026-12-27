@@ -36,7 +36,11 @@ internal static class UpdateDateTests
         {
             DateTime baseline;
             if (!ReleaseDates.TryUtc(Base, out baseline)) throw new Exception("Invalid baseline");
-            Check(ReleaseDates.IsNew(Current, baseline, "v0.3.0.1", "", After), "new date, smaller tag");
+            Check(ReleaseDates.IsNew(Current, baseline, "v0.0.0.0", "", After), "new date, smaller tag");
+            Check(ReleaseDates.IsNew(Current, baseline, "v1.0.0.1", "", After), "WinUI upgrade from 3.9.36");
+            Check(SemVer.ParseOrUnknown("v1.0.0.1").ToDisplay() == "1.0.0.1", "WinUI four-part version");
+            Check(!ReleaseDates.IsNew("0.0.0.0", baseline, "v0.0.0.0", "", After), "same zero tag");
+            Check(SemVer.ParseOrUnknown("v0.0.0.0").ToDisplay() == "0.0.0.0", "four zero groups");
             Check(!ReleaseDates.IsNew(Current, baseline, "v9.9.9", "", Before), "older date");
             Check(!ReleaseDates.IsNew(Current, baseline, "v0.3.0.1", "", "2026-12-25T08:00:00+08:00"), "equal UTC instant");
             Check(!ReleaseDates.IsNew(Current, baseline, "v3.9.36", "", After), "same tag");

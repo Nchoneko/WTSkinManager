@@ -1,0 +1,279 @@
+<Window
+    x:Class="WtSkin.WinUI.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid x:Name="Viewport" SizeChanged="ViewportChanged">
+    <Grid x:Name="Root" RequestedTheme="Dark" Background="#101316" HorizontalAlignment="Left" VerticalAlignment="Top">
+        <Grid.RenderTransform><ScaleTransform x:Name="ZoomTransform"/></Grid.RenderTransform>
+        <Grid.Resources>
+            <SolidColorBrush x:Key="Panel" Color="#1A1F25"/>
+            <SolidColorBrush x:Key="Muted" Color="#A8B4C3"/>
+            <SolidColorBrush x:Key="Gold" Color="#F1AD46"/>
+            <SolidColorBrush x:Key="OnGold" Color="#20160C"/>
+            <SolidColorBrush x:Key="Band" Color="#222932"/>
+            <SolidColorBrush x:Key="Stroke" Color="#39434E"/>
+            <SolidColorBrush x:Key="Danger" Color="#FF9A91"/>
+            <Style x:Key="Primary" TargetType="Button">
+                <Setter Property="Background" Value="{StaticResource Gold}"/>
+                <Setter Property="Foreground" Value="{StaticResource OnGold}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="Padding" Value="18,10"/>
+                <Setter Property="CornerRadius" Value="8"/>
+            </Style>
+            <Style x:Key="SectionTitle" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="26"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+            </Style>
+        </Grid.Resources>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="40"/>
+        </Grid.RowDefinitions>
+        <Grid x:Name="Caption" Background="Transparent">
+            <StackPanel Orientation="Horizontal" Margin="18,0" Spacing="12">
+                <Image Width="26" Source="ms-appx:///Assets/App.png"/>
+                <TextBlock x:Name="Brand" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold"/>
+                <TextBlock x:Name="Version" Foreground="{StaticResource Muted}" VerticalAlignment="Center" FontSize="12"/>
+            </StackPanel>
+        </Grid>
+        <NavigationView x:Name="Navigation" Grid.Row="1" PaneDisplayMode="Left" IsBackButtonVisible="Collapsed"
+                        IsSettingsVisible="False" OpenPaneLength="208" IsPaneToggleButtonVisible="False"
+                        IsPaneOpen="True" SelectionChanged="Navigate">
+            <NavigationView.MenuItems>
+                <NavigationViewItem x:Name="ImportTab" Icon="Import" Tag="import"/>
+                <NavigationViewItem x:Name="SkinTab" Icon="Library" Tag="skins"/>
+                <NavigationViewItem x:Name="VoiceTab" Tag="voice">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE8D6;"/></NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+            <NavigationView.PaneFooter>
+                <StackPanel Margin="8,6" Spacing="4">
+                    <HyperlinkButton NavigateUri="https://live.warthunder.com/feed/all/" AutomationProperties.Name="War Thunder Live">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Image Width="19" Height="19" Source="ms-appx:///Assets/live.png"/>
+                            <TextBlock Text="War Thunder Live"/>
+                        </StackPanel>
+                    </HyperlinkButton>
+                    <HyperlinkButton NavigateUri="https://wtliker.com/" AutomationProperties.Name="WTliker">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <Image Width="19" Height="19" Source="ms-appx:///Assets/wtliker.png"/>
+                            <TextBlock Text="WTliker"/>
+                        </StackPanel>
+                    </HyperlinkButton>
+                </StackPanel>
+            </NavigationView.PaneFooter>
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem x:Name="SettingsTab" Icon="Setting" Tag="settings"/>
+            </NavigationView.FooterMenuItems>
+            <Grid Margin="28,20,28,12">
+                <Grid x:Name="ImportPage" RowSpacing="20">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="ImportTitle" Style="{StaticResource SectionTitle}"/>
+                    <Grid Grid.Row="1" ColumnSpacing="18">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Border x:Name="DropZone" AllowDrop="True" DragOver="DragFiles" Drop="DropFiles"
+                                CornerRadius="14" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Background="{StaticResource Band}">
+                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16" Margin="20">
+                                <FontIcon Glyph="&#xE896;" FontSize="44" Foreground="{StaticResource Gold}"/>
+                                <TextBlock x:Name="DropTitle" FontSize="19" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="DropHint" Foreground="{StaticResource Muted}" TextAlignment="Center" TextWrapping="Wrap"/>
+                                <StackPanel HorizontalAlignment="Center" Orientation="Horizontal" Spacing="10">
+                                    <Button x:Name="ChooseFile" Style="{StaticResource Primary}" Click="PickSkins"/>
+                                    <Button x:Name="ChooseFolder" Click="PickSkinFolder"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <Grid Grid.Column="1" Background="{StaticResource Panel}" CornerRadius="14" Padding="18" RowSpacing="12">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                            <TextBlock x:Name="QueueTitle" FontWeight="SemiBold" FontSize="16"/>
+                            <TextBlock x:Name="QueueEmpty" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                            <ListView Grid.Row="1" x:Name="Queue" SelectionMode="None">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Spacing="5" Margin="0,8">
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Detail}" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </Grid>
+                    </Grid>
+                    <Grid Grid.Row="2">
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,320,0" Spacing="4">
+                            <TextBlock x:Name="ImportProgress" TextTrimming="CharacterEllipsis"/>
+                            <ProgressBar x:Name="Progress" Visibility="Collapsed" Foreground="{StaticResource Gold}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+                            <Button x:Name="ClearQueue" Click="Clear"/>
+                            <Button x:Name="Install" Click="InstallSkins" Style="{StaticResource Primary}"/>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+                <Grid x:Name="SkinPage" Visibility="Collapsed" RowSpacing="18" SizeChanged="ResizeSkinPage">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <Grid>
+                        <TextBlock x:Name="SkinTitle" Style="{StaticResource SectionTitle}"/>
+                        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="10">
+                            <TextBox x:Name="Search" Width="235" TextChanged="SearchChanged"/>
+                            <Button x:Name="RefreshSkins" Click="RefreshSkinList"/>
+                        </StackPanel>
+                    </Grid>
+                    <Grid Grid.Row="1" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="SkinDetailColumn" Width="300"/></Grid.ColumnDefinitions>
+                        <Grid>
+                            <TextBlock x:Name="SkinEmpty" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                            <GridView x:Name="Vehicles" SelectionMode="Single" SelectionChanged="VehicleChanged"
+                                      SizeChanged="ResizeVehicles" Loaded="ResizeVehicles"
+                                      ScrollViewer.HorizontalScrollMode="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <GridView.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="4" Loaded="ResizeVehicles"/>
+                                    </ItemsPanelTemplate>
+                                </GridView.ItemsPanel>
+                                <GridView.ItemContainerStyle>
+                                    <Style TargetType="GridViewItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="Padding" Value="0"/>
+                                        <Setter Property="Margin" Value="0,0,10,10"/>
+                                        <Setter Property="CornerRadius" Value="12"/>
+                                    </Style>
+                                </GridView.ItemContainerStyle>
+                                <GridView.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Background="{StaticResource Panel}" BorderBrush="{Binding CardBorder}" BorderThickness="2"
+                                              CornerRadius="12" Padding="11" RowSpacing="6">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="104"/><RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                            </Grid.RowDefinitions>
+                                            <Grid Background="{StaticResource Band}" CornerRadius="8">
+                                                <Image Margin="8" Stretch="Uniform" AutomationProperties.Name="{Binding Title}" Loaded="LoadVehicleImage"
+                                                       DataContextChanged="VehicleImageChanged" Unloaded="UnloadVehicleImage"/>
+                                                <Border Background="{StaticResource Panel}" VerticalAlignment="Top" HorizontalAlignment="Right"
+                                                        Margin="6" Padding="8,3" CornerRadius="6">
+                                                    <TextBlock Text="{Binding Count}" Foreground="{StaticResource Gold}" FontSize="12"/>
+                                                </Border>
+                                            </Grid>
+                                            <TextBlock Grid.Row="1" Text="{Binding Title}" FontSize="17" FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding FullName}"/>
+                                            <TextBlock Grid.Row="2" Text="{Binding FullName}" Foreground="{StaticResource Muted}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Row="3" Text="{Binding Nation}" Foreground="{StaticResource Muted}" FontSize="13"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Row="4" Text="{Binding Detail}" Foreground="{StaticResource Muted}" FontSize="12"
+                                                       TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Detail}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </GridView.ItemTemplate>
+                            </GridView>
+                        </Grid>
+                        <Grid Grid.Column="1" Background="{StaticResource Panel}" Padding="14" CornerRadius="12" RowSpacing="12">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <TextBlock x:Name="VehicleName" FontWeight="SemiBold" FontSize="18" TextTrimming="CharacterEllipsis"/>
+                            <ListView x:Name="Skins" Grid.Row="1" SelectionMode="Multiple" SelectionChanged="SkinChanged" DisplayMemberPath="Title"/>
+                            <StackPanel Grid.Row="2" Spacing="8">
+                                <Button x:Name="OpenSkin" HorizontalAlignment="Stretch" Click="OpenSkinFolder"/>
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                    <Button x:Name="BackupSkin" HorizontalAlignment="Stretch" Click="BackupSelected"/>
+                                    <Button Grid.Column="1" x:Name="DeleteSkin" HorizontalAlignment="Stretch" Click="DeleteSelected" Foreground="{StaticResource Danger}"/>
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+                </Grid>
+                <Grid x:Name="VoicePage" Visibility="Collapsed" AllowDrop="True" DragOver="DragFiles" Drop="DropFiles" RowSpacing="14">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <Grid>
+                        <TextBlock x:Name="VoiceTitle" Style="{StaticResource SectionTitle}"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+                            <Button x:Name="RefreshVoices" Click="RefreshVoiceList"/>
+                            <Button x:Name="ImportVoices" Click="PickVoices" Style="{StaticResource Primary}"/>
+                        </StackPanel>
+                    </Grid>
+                    <Grid Grid.Row="1">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <ComboBox x:Name="VoiceFilter" MinWidth="144" SelectionChanged="FilterChanged"/>
+                            <TextBlock x:Name="VoiceStatus" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+                        </StackPanel>
+                        <Button x:Name="EnableVoice" HorizontalAlignment="Right" Click="EnableVoiceConfig"/>
+                    </Grid>
+                    <TextBlock x:Name="VoiceEmpty" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+                    <GridView Grid.Row="2" x:Name="VoiceCards" SelectionMode="None" SizeChanged="ResizeCards" Loaded="ResizeCards">
+                        <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="3" Loaded="ResizeCards"/></ItemsPanelTemplate></GridView.ItemsPanel>
+                        <GridView.ItemContainerStyle>
+                            <Style TargetType="GridViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="0"/>
+                                <Setter Property="Margin" Value="0,0,12,12"/>
+                            </Style>
+                        </GridView.ItemContainerStyle>
+                        <GridView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid CornerRadius="12" Background="{StaticResource Panel}" Padding="12" RowSpacing="8">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="42"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <Grid CornerRadius="8" Background="{StaticResource Band}">
+                                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
+                                            <FontIcon Glyph="&#xE8B9;" FontSize="24" Foreground="{StaticResource Muted}"/>
+                                            <TextBlock Text="{Binding Placeholder}" Foreground="{StaticResource Muted}"/>
+                                        </StackPanel>
+                                        <Image Source="{Binding Cover}" Stretch="UniformToFill" Opacity="{Binding Opacity}"/>
+                                        <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8" Padding="10,4" CornerRadius="6" Background="{StaticResource Panel}">
+                                            <TextBlock Text="{Binding Status}" Foreground="{Binding StatusBrush}" FontSize="12"/>
+                                        </Border>
+                                        <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" Padding="10,4" CornerRadius="6" Background="{StaticResource Panel}" Visibility="{Binding Unknown}">
+                                            <TextBlock Text="{Binding SourceText}" FontSize="12" Foreground="{StaticResource Gold}"/>
+                                        </Border>
+                                    </Grid>
+                                    <TextBlock Grid.Row="1" Text="{Binding Title}" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Opacity="{Binding Opacity}"/>
+                                    <TextBlock Grid.Row="2" Text="{Binding Detail}" Foreground="{StaticResource Muted}" Opacity="{Binding Opacity}"/>
+                                    <TextBlock Grid.Row="3" Text="{Binding Description}" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Muted}" Opacity="{Binding Opacity}"/>
+                                    <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                                        <Button Content="{Binding InfoText}" Click="EditVoice"/>
+                                        <Button Content="{Binding DeleteText}" Click="DeleteVoice" Background="#44E25253" Foreground="{StaticResource Danger}"/>
+                                    </StackPanel>
+                                    <Grid Grid.Row="5" ColumnSpacing="6">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <Button Content="{Binding ToggleText}" Click="ToggleVoice" Foreground="{Binding ToggleBrush}"/>
+                                        <Button Grid.Column="1" Content="{Binding FolderText}" Click="OpenVoice" HorizontalAlignment="Stretch"/>
+                                        <Button Grid.Column="2" Content="{Binding FetchText}" Click="FetchVoice" IsEnabled="{Binding HasLink}"/>
+                                    </Grid>
+                                </Grid>
+                            </DataTemplate>
+                        </GridView.ItemTemplate>
+                    </GridView>
+                </Grid>
+                <Grid x:Name="SettingsPage" Visibility="Collapsed" RowSpacing="16">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <TextBlock x:Name="SettingsTitle" Style="{StaticResource SectionTitle}"/>
+                    <Grid Grid.Row="1" ColumnSpacing="18">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*" MaxWidth="832"/>
+                        </Grid.ColumnDefinitions>
+                        <ListView x:Name="SettingTabs" MinWidth="150" SelectionChanged="SelectSettings"/>
+                        <ScrollViewer Grid.Column="1" x:Name="SettingsScroll" HorizontalScrollMode="Disabled">
+                            <StackPanel x:Name="SettingBody" Spacing="16" HorizontalAlignment="Stretch" Margin="0,0,12,12"/>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </NavigationView>
+        <Grid Grid.Row="2" Background="{StaticResource Panel}" Padding="18,0">
+            <TextBlock x:Name="Status" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </Grid>
+    </Grid>
+    </Grid>
+</Window>

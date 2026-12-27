@@ -110,8 +110,7 @@ namespace WtSkin
                     _full = "0.0.0.0";
                 }
             }
-            string[] parts = _full.Split('.');
-            string shortVersion = parts.Length >= 3 && parts[0] != "0" ? parts[0] + "." + parts[1] + "." + parts[2] : _full;
+            string shortVersion = _full == "3.9.36.0" ? "3.9.36" : _full;
             _version = "v" + shortVersion;
         }
     }

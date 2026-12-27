@@ -151,6 +151,7 @@ namespace WtSkin
                 bool nowInstalled = File.Exists(Config.InstalledFlag);
                 if (nowInstalled)
                 {
+                    if (!Recovery.Prompt()) return;
                     if (!Config.GameDirLooksValid(Config.GameDir))
                     {
                         using (SettingsForm settings = new SettingsForm())

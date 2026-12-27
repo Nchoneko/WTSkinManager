@@ -690,6 +690,7 @@ namespace WtSkin
                 {
                     DownloadOnce(url, part, expectedSize, sha);
                     result.Ok = true;
+                    result.Sha256 = sha;
                     result.Url = url;
                     result.Size = new FileInfo(result.ExePath).Length;
                     return true;

@@ -5,7 +5,8 @@
 # 未指定 Tag 时读取环境变量 GITHUB_REF_NAME；找不到对应版本时输出兜底说明。
 
 param(
-    [string]$Tag = ''
+    [string]$Tag = '',
+    [string]$OutputDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,7 +33,7 @@ foreach ($m in $found) {
     }
 }
 
-$outDir = Join-Path $Root 'out'
+$outDir = if ($OutputDir) { $OutputDir } else { Join-Path $Root 'out' }
 New-Item -ItemType Directory -Force $outDir | Out-Null
 $outFile = Join-Path $outDir 'release-notes.md'
 
@@ -57,11 +58,11 @@ $footer = @(
     '',
     '## 下载与安装',
     '',
-    '- `WTSkinManager.exe`：单文件程序，Windows 10/11，.NET Framework 4.x，无需安装运行时。',
+    '- `WTSkinManager.exe`：WinUI 3 安装包，Windows 10 2004 及以上或 Windows 11 x64，包含运行时。',
     '- `WTSkinManager.exe.sha256`：下载后核对，命令 `certutil -hashfile WTSkinManager.exe SHA256`。',
     '- `updates.dat`：更新日志数据，供程序内「历史版本」使用。',
     '',
-    '运行 exe，按向导选择安装目录与 War Thunder 游戏目录即可；升级会保留设置与用户数据。',
+    '3.9.36 可按发布日期检测并下载更新，3.9.35 及更早版本请手动运行安装包。WinUI 3 使用独立安装目录及配置，首次启动时选择游戏目录。',
     '',
     '## 反馈',
     '',

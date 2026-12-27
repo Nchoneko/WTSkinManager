@@ -6,9 +6,10 @@
 [![Latest Release](https://img.shields.io/github/v/release/Nchoneko/WTSkinManager)](https://github.com/Nchoneko/WTSkinManager/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2B-0078D6.svg)](#运行要求)
 
-> 当前版本 **v3.9.36**（程序内版本 `3.9.36.0`）。
+> 当前版本 **v1.0.0.1**（WinUI 3）。
 
-> 3.9.36 是三段式过渡版，下一版起统一用 0.x.x.x 四段数字。历史版本 A.B.C 迁移为 0.A.B.C。
+> 3.9.36 是三段式过渡版，WinUI 3 正式版采用四段数字版本号。历史版本 A.B.C 迁移为 0.A.B.C。
+> 3.9.36 可按发布日期检测新版，3.9.35 及更早版本请手动下载安装包。WinUI 3 采用独立安装目录与配置。
 > 每版都应新建正式 GitHub Release，使用新 tag 和更晚的 UTC 发布日期。客户端按 published_at 检查更新，仅替换旧附件不会触发更新。
 >
 > 使用前请阅读 [用户协议](USER_AGREEMENT.md)；首次启动会要求同意协议。
@@ -30,15 +31,15 @@
 
 ## 运行要求
 
-- Windows 10 / 11（x64）
-- .NET Framework 4.x（系统自带）
+- Windows 10 2004 或更高版本、Windows 11（x64）
+- 安装包包含 .NET 10 与 Windows App SDK 运行时
 - 已安装《战争雷霆》，并能定位到包含 `UserSkins` 的游戏目录
 
 ## 下载与安装
 
 1. 从 [Releases](https://github.com/Nchoneko/WTSkinManager/releases/latest) 下载 `WTSkinManager.exe`；
 2. 运行后选择安装目录与游戏目录；
-3. 如需载具图标，单独下载图标包（见下）并把 `vehicles.zip` 放到 `WTSkinManager.exe` 同级目录或 `assets` 子目录，重启程序生效。
+3. 如需载具图标，单独下载图标包（见下）并把 `vehicles.zip` 放到 `WTSkinManager.WinUI.exe` 同级目录或 `assets` 子目录，重启程序生效。
 
 ### 图标包（单独下载）
 
@@ -54,13 +55,12 @@
 ## 从源码构建
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File build/build.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File winui/build-installer.ps1 -OutputDir out/winui-v1.0.0.1
 ```
 
-- 使用 Windows 自带的 `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` 编译；
-- 不引入任何 NuGet / 第三方运行时依赖；
+- 需要 .NET 10 SDK 和 Inno Setup 6（含简体中文语言文件）。安装包、SHA-256 校验文件和更新日志放在指定的新目录中。
 - 仓库**不包含**第三方载具图标；缺少 `assets/vehicles/*.png` 时构建仍可成功，只是不生成 `vehicles.zip`；
-- 产物：`out/WTSkinManager.exe`（约 1.1 MB）。
+- 使用 `build/build.ps1` 构建旧版 WinForms，产物为 `out/WTSkinManager.exe`。WinUI 3 安装包使用 `winui/setup.iss` 和独立的 .NET 10 发布目录。
 
 ## 开源与素材许可
 
@@ -95,9 +95,10 @@ A small Windows tool for *War Thunder* third-party custom skins: drag skin packa
 [![Latest Release](https://img.shields.io/github/v/release/Nchoneko/WTSkinManager)](https://github.com/Nchoneko/WTSkinManager/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2B-0078D6.svg)](#requirements)
 
-> Current version **v3.9.36** (internal version `3.9.36.0`).
+> Current version **v1.0.0.1** (WinUI 3).
 
-> 3.9.36 is the transition release. Future versions use four numeric groups in the form 0.x.x.x. Historical A.B.C versions become 0.A.B.C.
+> Version 3.9.36 detects updates by publication date. Older versions require manual installation. WinUI 3 uses a separate application folder and settings.
+> 3.9.36 is the transition release. WinUI 3 releases use four numeric groups. Historical A.B.C versions become 0.A.B.C.
 > Publish each version as a new stable GitHub Release with a new tag and a later UTC publication date. Replacing assets on an old release does not trigger an update.
 >
 > Please read the [User Agreement](USER_AGREEMENT.md); you must accept it on first launch.
@@ -115,15 +116,15 @@ A small Windows tool for *War Thunder* third-party custom skins: drag skin packa
 
 ## Requirements
 
-- Windows 10 / 11 (x64)
-- .NET Framework 4.x (included with Windows)
+- Windows 10 2004 or later, or Windows 11 (x64)
+- The installer includes .NET 10 and Windows App SDK runtimes
 - *War Thunder* installed; the app must locate a game folder containing `UserSkins`
 
 ## Download and install
 
 1. Download `WTSkinManager.exe` from [Releases](https://github.com/Nchoneko/WTSkinManager/releases/latest).
 2. Run it and choose the install folder and game folder.
-3. For vehicle icons, download the icon pack separately (see below) and place `vehicles.zip` next to `WTSkinManager.exe` (or in an `assets` sub-folder), then restart the app.
+3. For vehicle icons, download the icon pack separately (see below) and place `vehicles.zip` next to `WTSkinManager.WinUI.exe` (or in an `assets` sub-folder), then restart the app.
 
 ### Icon pack (separate download)
 
@@ -139,13 +140,12 @@ The icon pack is about 291 MB as a single archive (not split); extract it to get
 ## Build from source
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File build/build.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File winui/build-installer.ps1 -OutputDir out/winui-v1.0.0.1
 ```
 
-- Uses the Windows built-in `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe`;
-- No NuGet packages or third-party runtime dependencies;
+- Requires .NET 10 SDK and Inno Setup 6 with Simplified Chinese messages. The new output folder contains the installer, SHA-256 file and update log.
 - The repository does **not** contain third-party vehicle icons. The build still succeeds without `assets/vehicles/*.png`; it just skips generating `vehicles.zip`;
-- Output: `out/WTSkinManager.exe` (about 1.1 MB).
+- Legacy WinForms build via `build/build.ps1` produces `out/WTSkinManager.exe`. The WinUI 3 installer uses `winui/setup.iss` with a self-contained .NET 10 publish directory.
 
 ## Open-source and artwork licensing
 

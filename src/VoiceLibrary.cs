@@ -278,6 +278,59 @@ namespace WtSkin
             return current;
         }
 
+        internal void RestoreToggle(Dictionary<string, object> item)
+        {
+            string enabled = Json.Str(item, "enabled");
+            var pack = new VoicePack { Id = Json.Str(item, "pack"), Enabled = enabled == "yes" };
+            var rows = Json.Arr(item, "files");
+            if (pack.Id.Length == 0 || (enabled != "yes" && enabled != "no") || rows == null || rows.Count == 0)
+                throw new InvalidDataException(index);
+            string source = Folder(pack);
+            string target = pack.Enabled ? DisabledFolder(pack) : mod;
+            var moved = new List<string>();
+            foreach (var row in rows)
+            {
+                var entry = row as Dictionary<string, object>;
+                string name = Json.Str(entry, "name");
+                long size;
+                if (name != Path.GetFileName(name) || !name.EndsWith(".bank", StringComparison.OrdinalIgnoreCase) ||
+                    !long.TryParse(Json.Str(entry, "length"), out size) || pack.Files.Contains(name, Compare))
+                    throw new InvalidDataException(name);
+                pack.Files.Add(name);
+                string from = Util.SafeCombine(source, name);
+                string to = Util.SafeCombine(target, name);
+                VoiceFiles.CheckPath(from);
+                VoiceFiles.CheckPath(to);
+                bool atSource = File.Exists(from);
+                if (atSource == File.Exists(to) || Directory.Exists(from) || Directory.Exists(to) ||
+                    new FileInfo(atSource ? from : to).Length != size ||
+                    Json.Str(entry, "hash").Length != 64 ||
+                    UpdateDownloader.HashFile(atSource ? from : to) != Json.Str(entry, "hash"))
+                    throw new IOException(Lang.T("文件缺失、已改变或两处均有同名文件：", "Missing, changed or conflicting file: ") + name);
+                if (!atSource) moved.Add(name);
+            }
+
+            byte[] snapshot = Convert.FromBase64String(Json.Str(item, "index"));
+            if (snapshot.Length > 0 && !(Json.Parse(Encoding.UTF8.GetString(snapshot)) is List<object>))
+                throw new InvalidDataException(index);
+            Directory.CreateDirectory(source);
+            foreach (string name in moved)
+                File.Move(Path.Combine(target, name), Path.Combine(source, name));
+            if (snapshot.Length > 0)
+            {
+                Directory.CreateDirectory(directory);
+                string temp = index + "." + Guid.NewGuid().ToString("N");
+                try
+                {
+                    File.WriteAllBytes(temp, snapshot);
+                    if (File.Exists(index)) File.Replace(temp, index, null);
+                    else File.Move(temp, index);
+                }
+                finally { if (File.Exists(temp)) File.Delete(temp); }
+            }
+            else if (File.Exists(index)) Reconcile(Banks(mod), true);
+        }
+
         public void Toggle(VoicePack selected)
         {
             lock (Gate)
@@ -305,6 +358,7 @@ namespace WtSkin
                 }
 
                 Directory.CreateDirectory(target);
+                Recovery.BeginVoice(pack, source, index);
                 var moved = new List<string>();
                 try
                 {
@@ -329,9 +383,11 @@ namespace WtSkin
                     if (errors.Count != 0)
                         throw new IOException(Lang.T("部分文件未能移回，请检查两个目录。", "Some files could not be restored.") +
                             "\n" + source + "\n" + target + "\n" + string.Join("\n", errors), ex);
+                    Recovery.Complete();
                     throw new IOException(Lang.T("切换失败。如文件被占用，请关闭游戏后重试。", "Switch failed. Close the game if files are in use.") +
                         "\n" + ex.Message, ex);
                 }
+                Recovery.Complete();
             }
         }
 

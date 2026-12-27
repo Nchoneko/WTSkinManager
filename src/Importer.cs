@@ -327,6 +327,7 @@ namespace WtSkin
             long total;
             try
             {
+                if (Recovery.Pending) throw new IOException(Lang.T("请重启程序处理未完成的操作。", "Restart to resolve the unfinished operation."));
                 // 确认窗口打开期间目标文件可能发生变化。
                 total = EstimateBytes(plan, space);
                 space.Check();
@@ -359,6 +360,7 @@ namespace WtSkin
                 string backupPath = null;
                 bool existedBefore = false;
                 bool modified = false;
+                bool originalFile = false;
                 try
                 {
                     // 1. 校验涂装名并算第二级目录；同名冲突按该行独立选择的 policy 处理。
@@ -392,6 +394,7 @@ namespace WtSkin
                     {
                         Directory.CreateDirectory(Util.LongPath(target.Folder));
                     }
+                    Recovery.CheckTree(skinDir);
                     existedBefore = Directory.Exists(skinDir) || File.Exists(skinDir);
 
                     // 3. 覆盖前先把旧涂装子目录整份复制到 backups（保留 template\涂装 两级结构）。
@@ -408,9 +411,7 @@ namespace WtSkin
                                 continue;
                             }
                             done += new FileInfo(skinDir).Length;
-                            modified = true;
-                            File.SetAttributes(skinDir, FileAttributes.Normal);
-                            File.Delete(Util.LongPath(skinDir));
+                            originalFile = true;
                         }
                         else
                         {
@@ -426,22 +427,37 @@ namespace WtSkin
                     }
 
                     // 4. 清空/写入只作用于第二级涂装目录；template 目录里的旧结构文件保持不动。
-                    Directory.CreateDirectory(Util.LongPath(skinDir));
+                    if (cancelled != null && cancelled())
+                    {
+                        string message = Lang.T("已取消，原涂装未改动", "Cancelled before modifying the skin");
+                        result.Failed.Add(title + ": " + message);
+                        AddOutcome(result, ImportOutcomeKind.Failed, title, target.Folder, target.SkinName, message);
+                        break;
+                    }
+                    Recovery.BeginSkin(skinDir, backupPath, originalFile);
                     modified = true;
+                    if (originalFile)
+                    {
+                        File.SetAttributes(skinDir, FileAttributes.Normal);
+                        File.Delete(Util.LongPath(skinDir));
+                    }
+                    Directory.CreateDirectory(Util.LongPath(skinDir));
                     ClearFolder(skinDir);
                     HashSet<string> expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     bool completed = CopyFiles(target, expected, ref done, total, progress, cancelled);
                     if (!completed)
                     {
-                        string cancelNote = RollbackSkin(skinDir, backupPath, existedBefore, modified, ref done, total, progress);
+                        string cancelNote = RollbackSkin(skinDir, backupPath, originalFile, modified, ref done, total, progress);
                         string cancelError = Lang.T("已取消（", "Cancelled (") + cancelNote + Lang.T("）", ")");
                         result.Failed.Add(title + ": " + cancelError);
                         AddOutcome(result, ImportOutcomeKind.Failed, title, target.Folder, target.SkinName, cancelError);
-                        continue;
+                        break;
                     }
 
                     // 5. 清掉这个涂装子目录里不属于本套涂装的残留（.blk 保留）。
                     RemoveExtras(skinDir, expected);
+                    Recovery.Complete();
+                    modified = false;
 
                     string folderName = Path.GetFileName(target.Folder) + "\\" + target.SkinName;
                     string doneText = title + " → " + folderName;
@@ -457,10 +473,11 @@ namespace WtSkin
                 }
                 catch (Exception ex)
                 {
-                    string note = RollbackSkin(skinDir, backupPath, existedBefore, modified, ref done, total, progress);
+                    string note = RollbackSkin(skinDir, backupPath, originalFile, modified, ref done, total, progress);
                     string catchError = ex.Message + " (" + note + ")";
                     result.Failed.Add(title + ": " + catchError);
                     AddOutcome(result, ImportOutcomeKind.Failed, title, target.Folder, target.SkinName, catchError);
+                    if (Recovery.Pending) break;
                 }
             }
 
@@ -474,7 +491,7 @@ namespace WtSkin
                 AddOutcome(result, ImportOutcomeKind.Skipped, title, "", "", note);
             }
 
-            TrimBackups();
+            if (!Recovery.Pending) TrimBackups();
             result.Bytes = done;
             return result;
         }
@@ -697,7 +714,7 @@ namespace WtSkin
             }
         }
 
-        private static string BackupGroup(string templateFolder)
+        internal static string BackupGroup(string templateFolder)
         {
             string templateName = Path.GetFileName(templateFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
             return Path.Combine(Config.BackupDir, Util.SafeFileName(templateName));
@@ -736,35 +753,46 @@ namespace WtSkin
         }
 
         /// <summary>取消/失败时只回滚当前涂装子目录，不碰 template 目录和同级其他涂装。</summary>
-        private static string RollbackSkin(string skinDir, string backupPath, bool existedBefore, bool modified,
+        private static string RollbackSkin(string skinDir, string backupPath, bool originalFile, bool modified,
                                            ref long done, long total, Action<long, long, string> progress)
         {
-            if (!modified || string.IsNullOrEmpty(skinDir))
+            if (!modified) return Lang.T("未改动任何文件", "No files changed");
+            string restoring = Lang.T("正在恢复旧涂装…", "Restoring previous skin…");
+            if (backupPath == null) restoring = Lang.T("正在清理未完成的导入…", "Cleaning up unfinished import…");
+            try
             {
-                return "未改动任何文件";
-            }
-            if (!string.IsNullOrEmpty(backupPath))
-            {
-                if (RestoreBackup(backupPath, skinDir, ref done, total, progress))
+                if (progress != null) progress(done, total, restoring);
+                if (originalFile)
                 {
-                    return "已从备份恢复原涂装";
+                    if (Directory.Exists(skinDir)) Directory.Delete(Util.LongPath(skinDir), true);
+                    if (!File.Exists(skinDir)) File.Copy(Path.Combine(backupPath, Path.GetFileName(skinDir)), skinDir);
                 }
-                return "恢复失败，请到 backups 里手动找回旧涂装";
+                else if (backupPath != null)
+                {
+                    Action<long, long, string> report = progress == null ? null :
+                        new Action<long, long, string>((n, t, name) => progress(n, t, restoring));
+                    if (!RestoreBackup(backupPath, skinDir, ref done, total, report))
+                        throw new IOException(backupPath);
+                }
+                else if (Directory.Exists(skinDir)) Directory.Delete(Util.LongPath(skinDir), true);
+                Recovery.Complete();
+                return backupPath == null ? Lang.T("已清理未完成的导入", "Partial import removed") :
+                    Lang.T("已从备份恢复原涂装", "Previous skin restored");
             }
-            if (!existedBefore)
+            catch (Exception ex)
             {
-                Util.TryDeleteDirectory(skinDir);
-                return "已删除本次新建的涂装子文件夹";
+                return Lang.T("恢复失败，请重启程序重试：", "Recovery failed. Restart to retry: ") + ex.Message;
             }
-            return "原有涂装已被清空且没有备份，请手动恢复";
         }
 
-        private static void CopyDirectory(string from, string to, ref long done, long total,
+        internal static void CopyDirectory(string from, string to, ref long done, long total,
                                           Action<long, long, string> progress)
         {
             Directory.CreateDirectory(Util.LongPath(to));
             string[] files = Directory.GetFiles(from, "*", SearchOption.AllDirectories);
             string basePath = from.TrimEnd('\\');
+            foreach (string folder in Directory.GetDirectories(from, "*", SearchOption.AllDirectories))
+                Directory.CreateDirectory(Util.LongPath(Path.Combine(to, folder.Substring(basePath.Length).TrimStart('\\'))));
             for (int i = 0; i < files.Length; i++)
             {
                 string rel = files[i].Substring(basePath.Length).TrimStart('\\');
@@ -863,7 +891,8 @@ namespace WtSkin
                         using (Stream input = entry.Open())
                         using (FileStream output = OpenWriteWithRetry(dest))
                         {
-                            CopyStream(input, output, pe.Length, target, ref zipDone, ref done, total, progress);
+                            if (!CopyStream(input, output, pe.Length, target, ref zipDone, ref done, total, progress, cancelled))
+                                return false;
                         }
                     }
                 }
@@ -889,11 +918,12 @@ namespace WtSkin
                         Directory.CreateDirectory(Util.LongPath(destDir));
                     }
                     expected.Add(Path.GetFullPath(dest));
-                    CopyFileWithRetry(pe.FullPath, dest);
-                    done += pe.Length;
-                    if (progress != null)
+                    using (FileStream input = File.OpenRead(Util.LongPath(pe.FullPath)))
+                    using (FileStream output = OpenWriteWithRetry(dest))
                     {
-                        progress(done, total, rel);
+                        long fileBytes = 0;
+                        if (!CopyStream(input, output, pe.Length, target, ref fileBytes, ref done, total, progress, cancelled))
+                            return false;
                     }
                 }
             }
@@ -908,28 +938,6 @@ namespace WtSkin
                 try
                 {
                     return new FileStream(Util.LongPath(path), FileMode.Create, FileAccess.Write, FileShare.None);
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    attempt++;
-                    if (attempt >= 4)
-                    {
-                        throw;
-                    }
-                    System.Threading.Thread.Sleep(180 * attempt);
-                }
-            }
-        }
-
-        private static void CopyFileWithRetry(string from, string to)
-        {
-            int attempt = 0;
-            while (true)
-            {
-                try
-                {
-                    File.Copy(Util.LongPath(from), Util.LongPath(to), true);
-                    return;
                 }
                 catch (UnauthorizedAccessException)
                 {
@@ -988,15 +996,18 @@ namespace WtSkin
             done = checked(done + read);
         }
 
-        private static void CopyStream(Stream input, FileStream output, long expected,
+        private static bool CopyStream(Stream input, FileStream output, long expected,
                                        ImportTarget target, ref long zipDone, ref long done, long total,
-                                       Action<long, long, string> progress)
+                                       Action<long, long, string> progress, Func<bool> cancelled)
         {
             byte[] buffer = new byte[1024 * 256];
             long fileDone = 0;
-            int read;
-            while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+            while (true)
             {
+                if (cancelled != null && cancelled()) return false;
+                int read = input.Read(buffer, 0, buffer.Length);
+                if (read == 0) break;
+                if (cancelled != null && cancelled()) return false;
                 CountExtracted(read, ref fileDone, ref zipDone, ref done);
                 output.Write(buffer, 0, read);
                 if (progress != null)
@@ -1008,6 +1019,7 @@ namespace WtSkin
             {
                 done += expected - fileDone;
             }
+            return true;
         }
 
         /// <summary>清空载具文件夹内的全部文件与子目录（保留文件夹本身）。</summary>
@@ -1041,7 +1053,7 @@ namespace WtSkin
             }
         }
 
-        private static bool RestoreBackup(string backupPath, string folder, ref long done, long total,
+        internal static bool RestoreBackup(string backupPath, string folder, ref long done, long total,
                                           Action<long, long, string> progress)
         {
             if (string.IsNullOrEmpty(backupPath) || !Directory.Exists(backupPath))
@@ -1053,7 +1065,7 @@ namespace WtSkin
             {
                 // 先复制到同级的临时目录，成功后再替换，避免恢复途中失败把原目录清空。
                 CopyDirectory(backupPath, temp, ref done, total, progress);
-                Util.TryDeleteDirectory(folder);
+                if (Directory.Exists(folder)) Directory.Delete(Util.LongPath(folder), true);
                 Directory.Move(temp, folder);
                 return true;
             }

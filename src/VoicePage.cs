@@ -27,6 +27,9 @@ namespace WtSkin
         private readonly Tween entrance;
         private string checkedGame;
         private string folder;
+        private int coverLoads;
+        private int cardWidth;
+        private int cardGap;
 
         public VoicePage(Action openSettings)
         {
@@ -52,7 +55,7 @@ namespace WtSkin
             notice.ForeColor = Ui.Accent;
             notice.TextAlign = ContentAlignment.MiddleRight;
             noticeTimer.Tick += delegate { noticeTimer.Stop(); notice.Text = ""; };
-            refresh.Click += delegate { Scan(true); };
+            refresh.Click += delegate { Scan(disabled.Selected); };
             import.Click += delegate
             {
                 using (var dialog = new OpenFileDialog
@@ -66,9 +69,12 @@ namespace WtSkin
             list.WrapContents = true;
             list.AutoScroll = true;
             list.BackColor = Ui.Page;
+            list.Scroll += delegate { UpdateViewport(); };
+            list.VisibleChanged += delegate { UpdateViewport(); };
             list.AccessibleName = Lang.T("语音包卡片", "Voice pack cards");
             Controls.AddRange(new Control[] { status, summary, refresh, import, settings, all, disabled, notice, list, empty });
             entrance = new Tween(this, 1, delegate(float value) { LayoutList(value); });
+            Reflow();
         }
 
         protected override void Dispose(bool disposing)
@@ -109,13 +115,61 @@ namespace WtSkin
             int available = list.Width - SystemInformation.VerticalScrollBarWidth;
             int columns = Math.Max(1, Math.Min(3, available / (Ui.S(320) + gap)));
             int width = Math.Max(Ui.S(280), available / columns - gap);
-            list.SuspendLayout();
-            foreach (VoiceCard card in list.Controls)
+            if (width == cardWidth && gap == cardGap)
             {
-                card.Margin = new Padding(0, 0, gap, gap);
-                card.SetWidth(width);
+                UpdateViewport();
+                return;
             }
-            list.ResumeLayout();
+            cardWidth = width;
+            cardGap = gap;
+            list.SuspendLayout();
+            try
+            {
+                foreach (VoiceCard card in list.Controls) SizeCard(card);
+            }
+            finally { list.ResumeLayout(); }
+            UpdateViewport();
+        }
+
+        private void SizeCard(VoiceCard card)
+        {
+            card.Margin = new Padding(0, 0, cardGap, cardGap);
+            card.SetWidth(cardWidth);
+        }
+
+        private void UpdateViewport()
+        {
+            if (IsDisposed || Disposing) return;
+            Rectangle viewport = list.ClientRectangle;
+            viewport.Inflate(0, Ui.S(120));
+            bool visible = list.Visible;
+            foreach (VoiceCard card in list.Controls)
+                card.SetNearViewport(visible && viewport.IntersectsWith(card.Bounds));
+            LoadVisibleCovers();
+        }
+
+        private async void LoadVisibleCovers()
+        {
+            // 限制并发，滚动后优先处理当前屏幕里的卡片。
+            while (!IsDisposed && !Disposing && coverLoads < 2)
+            {
+                VoiceCard card = null;
+                Rectangle viewport = list.ClientRectangle;
+                foreach (VoiceCard candidate in list.Controls)
+                {
+                    if (!candidate.NeedsCover) continue;
+                    if (card == null) card = candidate;
+                    if (viewport.IntersectsWith(candidate.Bounds))
+                    {
+                        card = candidate;
+                        break;
+                    }
+                }
+                if (card == null) return;
+                coverLoads++;
+                try { await card.LoadCover(); }
+                finally { coverLoads--; }
+            }
         }
 
         public void SettingsChanged()
@@ -187,7 +241,13 @@ namespace WtSkin
             }
             try
             {
-                folder = VoiceFiles.ModDirectory(Config.GameDir);
+                string nextFolder = VoiceFiles.ModDirectory(Config.GameDir);
+                if (!string.Equals(nextFolder, folder, StringComparison.OrdinalIgnoreCase))
+                {
+                    packs.Clear();
+                    RenderCards(true);
+                    folder = nextFolder;
+                }
                 library = new VoiceLibrary(Config.GameDir);
                 packs = library.Scan();
                 int count = packs.Count(p => !p.Enabled);
@@ -218,27 +278,48 @@ namespace WtSkin
         private void RenderCards(bool reset)
         {
             int offset = reset ? 0 : -list.AutoScrollPosition.Y;
-            list.SuspendLayout();
+            var current = list.Controls.OfType<VoiceCard>().ToArray();
+            var anchor = reset ? null : current.FirstOrDefault(c => c.Bottom > 0);
+            int anchorTop = anchor == null ? 0 : anchor.Top;
+            var existing = current.ToDictionary(c => c.PackId, StringComparer.OrdinalIgnoreCase);
+            var visible = packs.Where(p => !disabled.Selected || !p.Enabled).ToArray();
+            bool layout = current.Length != visible.Length ||
+                !current.Select(c => c.PackId).SequenceEqual(visible.Select(p => p.Id), StringComparer.OrdinalIgnoreCase);
+            if (layout) list.SuspendLayout();
             try
             {
-                while (list.Controls.Count > 0) list.Controls[0].Dispose();
-                foreach (var pack in packs)
+                for (int i = 0; i < visible.Length; i++)
                 {
-                    if (disabled.Selected && pack.Enabled) continue;
-                    var card = new VoiceCard(pack, library.CoverPath(pack), () => OpenFolder(pack),
-                        () => EditSource(pack), () => UpdateSource(pack, pack.Link, true), () => DeletePack(pack),
-                        () => Toggle(pack), () => EditInfo(pack));
-                    list.Controls.Add(card);
+                    var pack = visible[i];
+                    string path = library.CoverPath(pack);
+                    VoiceCard card;
+                    if (existing.TryGetValue(pack.Id, out card))
+                    {
+                        existing.Remove(pack.Id);
+                        card.UpdatePack(pack, path);
+                    }
+                    else
+                    {
+                        card = new VoiceCard(pack, path, OpenFolder, EditSource,
+                            p => UpdateSource(p, p.Link, true), DeletePack, Toggle, EditInfo);
+                        SizeCard(card);
+                        list.Controls.Add(card);
+                    }
+                    if (layout && list.Controls[i] != card) list.Controls.SetChildIndex(card, i);
                 }
+                foreach (VoiceCard card in existing.Values) card.Dispose();
                 empty.Text = disabled.Selected ? Lang.T("没有已禁用的语音包", "No disabled voice packs") :
                     Lang.T("还没有语音包。拖入 ZIP 或 .bank 文件，或点击「导入语音包」。",
                         "No voice packs yet. Drop a ZIP or .bank file, or choose Import voices.");
-                empty.Visible = list.Controls.Count == 0;
-                list.Visible = list.Controls.Count != 0;
-                Reflow();
+                empty.Visible = visible.Length == 0;
+                list.Visible = visible.Length != 0;
             }
-            finally { list.ResumeLayout(); }
-            list.AutoScrollPosition = new Point(0, offset);
+            finally { if (layout) list.ResumeLayout(); }
+
+            if (layout && anchor != null && !anchor.IsDisposed)
+                offset = Math.Max(0, -list.AutoScrollPosition.Y + anchor.Top - anchorTop);
+            if (-list.AutoScrollPosition.Y != offset) list.AutoScrollPosition = new Point(0, offset);
+            UpdateViewport();
         }
 
         private void Toggle(VoicePack pack)

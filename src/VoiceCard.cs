@@ -9,7 +9,11 @@ namespace WtSkin
 {
     internal sealed class VoiceCard : MotionControl
     {
-        private readonly VoicePack pack;
+        private VoicePack pack;
+        private string coverPath;
+        private bool coverRequested;
+        private bool nearViewport;
+        public string PackId { get { return pack.Id; } }
         private readonly FlatButton toggle = new FlatButton();
         private readonly FlatButton open = new FlatButton();
         private readonly FlatButton edit = new FlatButton();
@@ -21,57 +25,111 @@ namespace WtSkin
         private int ImageHeight { get { return (Width - Pad * 2) * 10 / 16; } }
         private int Line { get { return Math.Max(Ui.S(20), Ui.LineHeight(Ui.CardSub)); } }
 
-        public VoiceCard(VoicePack pack, string path, Action openFolder, Action editSource, Action fetch, Action remove, Action switchState, Action editInfo)
+        public VoiceCard(VoicePack pack, string path, Action<VoicePack> openFolder, Action<VoicePack> editSource, Action<VoicePack> fetch, Action<VoicePack> remove, Action<VoicePack> switchState, Action<VoicePack> editInfo)
         {
-            this.pack = pack;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = Ui.Page;
-            AccessibleName = pack.DisplayName + (pack.Unknown ? Lang.T("，来源未知", ", unknown source") : "");
-            toggle.Text = pack.Enabled ? Lang.T("禁用", "Disable") : Lang.T("启用", "Enable");
-            toggle.Primary = !pack.Enabled;
-            toggle.AccessibleName = toggle.Text + " " + pack.DisplayName;
-            toggle.Click += delegate { switchState(); };
+            toggle.Click += delegate { switchState(this.pack); };
             open.Text = Lang.T("打开所在文件夹", "Open folder");
             edit.Text = Lang.T("编辑来源链接", "Edit source");
             info.Text = Lang.T("更改信息", "Edit info");
-            info.Click += delegate { editInfo(); };
+            info.Click += delegate { editInfo(this.pack); };
             reload.Text = Lang.T("重新抓取", "Refetch");
             delete.Text = Lang.T("删除", "Delete");
-            delete.AccessibleName = delete.Text + " " + pack.DisplayName;
-            delete.Click += delegate { remove(); };
-            reload.Enabled = pack.Link.Length != 0;
-            open.Click += delegate { openFolder(); };
-            edit.Click += delegate { editSource(); };
-            reload.Click += delegate { fetch(); };
+            delete.Click += delegate { remove(this.pack); };
+            open.Click += delegate { openFolder(this.pack); };
+            edit.Click += delegate { editSource(this.pack); };
+            reload.Click += delegate { fetch(this.pack); };
             Controls.AddRange(new Control[] { toggle, open, edit, info, delete, reload });
             foreach (Control button in Controls)
             {
                 button.Font = Ui.SmallBold;
                 button.BackColor = Ui.CardBg;
             }
-            if (path.Length != 0) LoadCover(path);
+            UpdatePack(pack, path);
         }
 
-        private async void LoadCover(string path)
+        public void UpdatePack(VoicePack next, string path)
         {
-            Bitmap image;
-            try { image = await Task.Run(() => VoiceCover.Read(path)); }
-
-            catch { return; }
-            if (IsDisposed || Disposing) { image.Dispose(); return; }
-            cover = image;
+            // 始终替换快照，按钮使用最新状态，即使可见字段没有变化。
+            bool changed = pack == null || pack.Enabled != next.Enabled || pack.Size != next.Size ||
+                pack.Files.Count != next.Files.Count || pack.DisplayName != next.DisplayName ||
+                pack.DisplayDescription != next.DisplayDescription || pack.Link != next.Link;
+            pack = next;
+            if (path != coverPath)
+            {
+                coverPath = path;
+                ReleaseCover();
+                changed = true;
+            }
+            if (!changed) return;
+            AccessibleName = pack.DisplayName + (pack.Unknown ? Lang.T("，来源未知", ", unknown source") : "");
+            toggle.Text = pack.Enabled ? Lang.T("禁用", "Disable") : Lang.T("启用", "Enable");
+            toggle.Primary = !pack.Enabled;
+            toggle.AccessibleName = toggle.Text + " " + pack.DisplayName;
+            delete.AccessibleName = delete.Text + " " + pack.DisplayName;
+            reload.Enabled = pack.Link.Length != 0;
             Invalidate();
+        }
+
+        public void SetNearViewport(bool value)
+        {
+            if (nearViewport == value) return;
+            nearViewport = value;
+            if (!value) ReleaseCover();
+        }
+
+        private void ReleaseCover()
+        {
+            coverRequested = false;
+            if (cover != null) { cover.Dispose(); cover = null; }
+        }
+
+        public bool NeedsCover { get { return nearViewport && !coverRequested && coverPath.Length != 0; } }
+
+        public async Task LoadCover()
+        {
+            coverRequested = true;
+            string path = coverPath;
+            int width = Width - Pad * 2;
+            int height = ImageHeight;
+            Bitmap image;
+            try
+            {
+                image = await Task.Run(() =>
+                {
+                    using (var source = VoiceCover.Read(path))
+                    {
+                        double scale = Math.Min(1, Math.Max((double)width / source.Width, (double)height / source.Height));
+                        return new Bitmap(source, Math.Max(1, (int)Math.Ceiling(source.Width * scale)),
+                            Math.Max(1, (int)Math.Ceiling(source.Height * scale)));
+                    }
+                });
+            }
+            catch { return; }
+            if (IsDisposed || Disposing || !nearViewport || path != coverPath || cover != null)
+            {
+                image.Dispose();
+                return;
+            }
+            cover = image;
+            Invalidate(new Rectangle(Pad, Pad, Width - Pad * 2, ImageHeight));
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && cover != null) { cover.Dispose(); cover = null; }
+            if (disposing)
+            {
+                nearViewport = false;
+                ReleaseCover();
+            }
             base.Dispose(disposing);
         }
 
         public void SetWidth(int width)
         {
+            if (Width == width && Height > 0) return;
             Width = width;
             int top = Pad + ImageHeight + Ui.S(10) + Ui.S(26) + Line * 3 + Ui.Sp16;
             int gap = Ui.Sp8;
