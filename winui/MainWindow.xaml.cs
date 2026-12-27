@@ -217,7 +217,9 @@ namespace WtSkin.WinUI
             QueueTitle.Text = T("待导入涂装", "Import queue");
             QueueEmpty.Text = T("添加涂装后，可在这里核对载具和大小", "Add skins to review vehicles and file sizes");
             ClearQueue.Content = T("清空列表", "Clear");
-            Install.Content = T("开始导入", "Import");
+            OpenUserSkins.Content = T("打开 UserSkins", "Open UserSkins");
+            AssignUnit.Content = T("指定载具", "Assign vehicle");
+            RefreshFolders.Content = T("刷新文件夹", "Refresh folders");
             Search.PlaceholderText = T("搜索载具或涂装", "Search vehicles or skins");
             RefreshSkins.Content = RefreshVoices.Content = T("刷新", "Refresh");
             OpenSkin.Content = T("打开文件夹", "Open folder");

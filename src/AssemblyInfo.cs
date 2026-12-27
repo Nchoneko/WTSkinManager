@@ -6,6 +6,6 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyProduct("战雷涂装管理器")]
 [assembly: AssemblyCompany("Nchoneko")]
 [assembly: AssemblyCopyright("Copyright 2026 Nchoneko")]
-[assembly: AssemblyVersion("1.0.0.1")]
-[assembly: AssemblyFileVersion("1.0.0.1")]
+[assembly: AssemblyVersion("1.0.0.2")]
+[assembly: AssemblyFileVersion("1.0.0.2")]
 [assembly: ComVisible(false)]

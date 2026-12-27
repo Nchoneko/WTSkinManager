@@ -6,10 +6,11 @@
 [![Latest Release](https://img.shields.io/github/v/release/Nchoneko/WTSkinManager)](https://github.com/Nchoneko/WTSkinManager/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2B-0078D6.svg)](#运行要求)
 
-> 当前版本 **v1.0.0.1**（WinUI 3）。
+> 当前版本 **v1.0.0.2**（WinUI 3）。
 
 > 3.9.36 是三段式过渡版，WinUI 3 正式版采用四段数字版本号。历史版本 A.B.C 迁移为 0.A.B.C。
 > 3.9.36 可按发布日期检测新版，3.9.35 及更早版本请手动下载安装包。WinUI 3 安装器默认选择已识别的旧版目录，原地升级时保留配置。根目录的 `WTSkinManager.exe` 用于启动，`app` 存放运行时，`data` 存放用户数据。
+> 从 v1.0.0.2 起，应用内更新日志、CHANGELOG 和 GitHub 发布说明只使用简体中文。
 > 每版都应新建正式 GitHub Release，使用新 tag 和更晚的 UTC 发布日期。客户端按 published_at 检查更新，仅替换旧附件不会触发更新。
 >
 > 使用前请阅读 [用户协议](USER_AGREEMENT.md)；首次启动会要求同意协议。
@@ -19,6 +20,11 @@
 **语言 / Language：** [![简体中文](https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-current-2f81f7?style=for-the-badge)](#战雷涂装管理器wtskinmanager) [![English](https://img.shields.io/badge/English-switch-24292f?style=for-the-badge)](#wtskinmanager-english)
 
 ## 功能
+
+- **按载具导入**：拖入压缩包或文件夹后，在右侧勾选要安装的载具。悬停可查看载具预览与分房信息。缺少目标目录时，可先在游戏中创建模板，再点击「刷新文件夹」。
+- **科技树名称**：简体中文界面优先显示游戏科技树简称。载具名称前的标记有助于区分不同国家的同型号载具。
+
+[下载 v1.0.0.2 安装包](https://github.com/Nchoneko/WTSkinManager/releases/download/v1.0.0.2/WTSkinManager.exe) · [查看中文更新日志](CHANGELOG.md)
 
 - **识别**：读取涂装包中的 `.blk` 文件名与目录结构，匹配具体载具。
 - **两级结构**：写入 `UserSkins\template_<机型代号>\<涂装名>\`，同一载具可放多个涂装，互不覆盖；旧结构兼容。
@@ -55,7 +61,7 @@
 ## 从源码构建
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File winui/build-installer.ps1 -OutputDir out/winui-v1.0.0.1
+powershell -NoProfile -ExecutionPolicy Bypass -File winui/build-installer.ps1 -OutputDir out/winui-v1.0.0.2
 ```
 
 - 需要 .NET 10 SDK 和 Inno Setup 6（含简体中文语言文件）。安装包、SHA-256 校验文件和更新日志放在指定的新目录中。
@@ -95,7 +101,7 @@ A small Windows tool for *War Thunder* third-party custom skins: drag skin packa
 [![Latest Release](https://img.shields.io/github/v/release/Nchoneko/WTSkinManager)](https://github.com/Nchoneko/WTSkinManager/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2B-0078D6.svg)](#requirements)
 
-> Current version **v1.0.0.1** (WinUI 3).
+> Current version **v1.0.0.2** (WinUI 3).
 
 > Version 3.9.36 detects updates by publication date. Older versions require manual installation. The WinUI 3 installer defaults to the detected installation folder and preserves settings during an in-place upgrade. The root launcher is `WTSkinManager.exe`, with the runtime under `app` and user files under `data`.
 > 3.9.36 is the transition release. WinUI 3 releases use four numeric groups. Historical A.B.C versions become 0.A.B.C.
@@ -140,7 +146,7 @@ The icon pack is about 291 MB as a single archive (not split); extract it to get
 ## Build from source
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File winui/build-installer.ps1 -OutputDir out/winui-v1.0.0.1
+powershell -NoProfile -ExecutionPolicy Bypass -File winui/build-installer.ps1 -OutputDir out/winui-v1.0.0.2
 ```
 
 - Requires .NET 10 SDK and Inno Setup 6 with Simplified Chinese messages. The new output folder contains the installer, SHA-256 file and update log.

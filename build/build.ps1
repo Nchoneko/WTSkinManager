@@ -391,6 +391,7 @@ $cscArgs = @(
     ('/win32icon:' + (Join-Path $IconDir 'app.ico')),
     ('/win32manifest:' + (Join-Path $SrcDir 'app.manifest')),
     ('/resource:' + (Join-Path $DataDir 'vehicles.dat') + ',vehicles.dat'),
+    ('/resource:' + (Join-Path $DataDir 'tree-zh.tsv') + ',tree-zh.tsv'),
     ('/resource:' + (Join-Path $DataDir 'nations.dat') + ',nations.dat'),
     ('/resource:' + (Join-Path $IconDir 'icon-256.png') + ',app.png'),
     ('/resource:' + (Join-Path $DataDir 'shortnames.ini') + ',shortnames.dat'),

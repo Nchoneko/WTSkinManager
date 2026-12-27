@@ -460,8 +460,8 @@ namespace WtSkin
                             }
                             Vehicle v = new Vehicle();
                             v.Id = parts[0];
-                            v.Zh = parts[1];
-                            v.En = parts[2];
+                            v.Zh = NameMap.DisplaySymbols(parts[1]);
+                            v.En = NameMap.DisplaySymbols(parts[2]);
                             _all.Add(v);
                             _byId[v.Id] = v;
                         }

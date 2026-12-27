@@ -102,6 +102,37 @@ internal static class ImporterTests
         };
     }
 
+    private static void SelectedVehicles()
+    {
+        string folder = Path.Combine(Config.UserSkinsDir, "template_unit");
+        string other = Path.Combine(Config.UserSkinsDir, "template_other");
+        Directory.CreateDirectory(other);
+        ImportTarget selected = Target(folder, "selected");
+        selected.Package.TopFolderName = "selected";
+        selected.Package.Units.Add(selected.Unit);
+        selected.Package.Units.Add(new DetectedUnit { UnitId = "other", Selected = false });
+        selected.Package.Units.Add(new DetectedUnit { UnitId = "missing", Selected = false });
+        ImportTarget ignored = Target(folder, "ignored");
+        ignored.Package.TopFolderName = "ignored";
+        ignored.Unit.Selected = false;
+        ignored.Package.Units.Add(ignored.Unit);
+        var packages = new System.Collections.Generic.List<SkinPackage> { selected.Package, ignored.Package };
+        ImportPlan plan = Importer.Build(packages);
+        Check(plan.Targets.Count == 1 && plan.Targets[0].Unit == selected.Unit && plan.Missing.Count == 0,
+            "only checked vehicles enter the plan");
+        ImportResult result = Importer.Execute(plan, null, null);
+        Check(result.DoneTargets.Count == 1 && File.Exists(Path.Combine(folder, "selected", "unit.blk")) &&
+            !Directory.Exists(Path.Combine(folder, "ignored")) && Directory.GetFileSystemEntries(other).Length == 0,
+            "unchecked packages and vehicles are untouched");
+        selected.Package.Units[2].Selected = true;
+        plan = Importer.Build(packages);
+        Check(plan.Missing.Count == 1 && plan.Missing[0].UnitId == "missing" && plan.Targets.Count == 1,
+            "checked missing folders do not block valid targets");
+        selected.Unit.Selected = false;
+        selected.Package.Units[2].Selected = false;
+        Check(Importer.Build(packages).Targets.Count == 0, "empty selection produces no targets");
+    }
+
     private static void Import(string root)
     {
         Config.GameDir = Path.Combine(root, "game");
@@ -273,6 +304,7 @@ internal static class ImporterTests
             CountLimits();
             DiskLimits();
             Import(root);
+            SelectedVehicles();
             string folder = Path.Combine(Config.UserSkinsDir, "template_unit");
             ChunkCancel(folder, true);
             ChunkCancel(folder, false);

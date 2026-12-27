@@ -24,6 +24,43 @@ namespace WtSkin
         private static List<string> _prefixes;
         private static bool _loaded;
 
+
+        // Game font slots are ordinary block/control characters in Windows fonts.
+        // Use distinct Unicode fallbacks for plain text and the legacy client.
+        private const string Slots = "⋠␗␙␠▀▂▃▄▅◄◆◊○◌◍◐◔◗◘◡◢◥☢\uF059";
+        internal const string ChinaMark = "★⋆⋆⋆⋆";
+        internal const string BundeswehrMark = "✠";
+        private static readonly string[] Marks = { "▞",ChinaMark,"🏆","🐾","✛","★","✪","⦿","☀",BundeswehrMark,"▼","◇",
+                "☠","✚","🌩","⊞","❮","▽","☮","✫","➲","⬟","☢","✡" };
+        private static readonly Dictionary<string, string> Tree = LoadTree();
+
+        internal static string DisplaySymbols(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text;
+            int index = Slots.IndexOf(text[0]);
+            return index < 0 ? text : Marks[index] + text.Substring(1);
+        }
+
+        // Exact <Chinese> _shop values, without the game's zero-width wrap hints.
+        private static Dictionary<string, string> LoadTree()
+        {
+            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            using (Stream stream = typeof(NameMap).Assembly.GetManifestResourceStream("tree-zh.tsv"))
+            {
+                if (stream == null) return result;
+                using (var reader = new StreamReader(stream, Encoding.UTF8))
+                {
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                    {
+                        int tab = line.IndexOf('\t');
+                        if (tab > 0) result[line.Substring(0, tab)] = DisplaySymbols(line.Substring(tab + 1));
+                    }
+                }
+            }
+            return result;
+        }
+
         private static bool _preserveChinese = true;
         private static int _chineseMaxLength = 12;
         private static bool _useOfficialName = true;
@@ -140,6 +177,9 @@ namespace WtSkin
             {
             }
 
+            // Old installations contain a copy of the shipped [short] examples.
+            // Only values differing from those defaults are user overrides.
+            var defaults = new Dictionary<string, string>(_shortById, StringComparer.OrdinalIgnoreCase);
             string path = FilePath;
             if (!string.IsNullOrEmpty(path) && File.Exists(path))
             {
@@ -149,6 +189,15 @@ namespace WtSkin
                 }
                 catch
                 {
+                }
+            }
+            if (_preserveChinese)
+            {
+                foreach (var pair in defaults)
+                {
+                    if (_shortById[pair.Key] != pair.Value) continue;
+                    if (Tree.ContainsKey(pair.Key)) _shortById.Remove(pair.Key);
+                    _shortByName.Remove(pair.Key);
                 }
             }
             // 用户覆盖表优先：先读内置清单与 shortnames.ini，再用它覆盖同名条目。
@@ -352,6 +401,9 @@ namespace WtSkin
                     return mappedName;
                 }
             }
+
+            string treeName;
+            if (_preserveChinese && Tree.TryGetValue(key, out treeName)) return treeName;
 
             string clean = Extract(full);
 

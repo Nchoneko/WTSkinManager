@@ -23,6 +23,7 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
     <Compile Include="../src/*.cs" Exclude="../src/Program.cs" />
     <EmbeddedResource Include="../assets/data/vehicles.dat" LogicalName="vehicles.dat" />
+    <EmbeddedResource Include="../assets/data/tree-zh.tsv" LogicalName="tree-zh.tsv" />
     <EmbeddedResource Include="../assets/data/nations.dat" LogicalName="nations.dat" />
     <EmbeddedResource Include="../assets/data/shortnames.ini" LogicalName="shortnames.dat" />
     <EmbeddedResource Include="../assets/data/vehicle_meta.dat" LogicalName="vehicle_meta.dat" />

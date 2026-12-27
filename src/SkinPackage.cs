@@ -183,9 +183,34 @@ namespace WtSkin
             return message;
         }
 
+        private static ZipArchive OpenSkinZip(string path)
+        {
+#if NETCOREAPP
+            // Legacy Chinese archives may omit the UTF-8 flag. Retry only on decoding errors.
+            var archive = ZipFile.OpenRead(path);
+            try
+            {
+                foreach (var entry in archive.Entries)
+                {
+                    if (entry.FullName.IndexOf('\uFFFD') < 0) continue;
+                    archive.Dispose();
+                    return ZipFile.Open(path, ZipArchiveMode.Read, CodePagesEncodingProvider.Instance.GetEncoding(936));
+                }
+                return archive;
+            }
+            catch
+            {
+                archive.Dispose();
+                throw;
+            }
+#else
+            return ZipFile.OpenRead(path);
+#endif
+        }
+
         private void AnalyzeZip(string path)
         {
-            using (ZipArchive zip = ZipFile.OpenRead(path))
+            using (ZipArchive zip = OpenSkinZip(path))
             {
                 List<PackageEntry> raw = new List<PackageEntry>();
                 for (int i = 0; i < zip.Entries.Count; i++)

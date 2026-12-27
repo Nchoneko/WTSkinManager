@@ -11,8 +11,6 @@ namespace WtSkin.WinUI
 {
     public sealed partial class MainWindow
     {
-        private readonly List<SkinPackage> queue = new();
-        private CancellationTokenSource cancellation;
         private List<ManagerVehicleEntry> vehicles = new();
         private int skinScan;
         private readonly SemaphoreSlim thumbnailGate = new(1);
@@ -40,152 +38,6 @@ namespace WtSkin.WinUI
             public string FullName => Vehicle?.Skin.FullName;
             public string Nation => Vehicle?.Skin.NationName;
             public string Count => Vehicle?.Items.Count + T(" 个涂装", " skins");
-        }
-
-        private void UpdateQueue()
-        {
-            Queue.ItemsSource = queue.Select(p => new Row
-            {
-                Title = Path.GetFileName(p.SourcePath),
-                Detail = string.Join(" · ", p.Units.Select(u => u.Title)) + "  /  " + p.SizeText
-            }).ToArray();
-            QueueEmpty.Visibility = queue.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            ClearQueue.IsEnabled = Install.IsEnabled = queue.Count != 0;
-        }
-
-        private async void PickSkins(object sender, RoutedEventArgs e) => await AddSkins(await PickFiles(".zip"));
-
-        private async void PickSkinFolder(object sender, RoutedEventArgs e)
-        {
-            string path = await PickFolder();
-            if (path != null) await AddSkins(new[] { path });
-        }
-
-        private async Task AddSkins(string[] files)
-        {
-            if (busy || files.Length == 0) return;
-            busy = true;
-            try
-            {
-                var errors = new List<string>();
-                foreach (var file in files)
-                {
-                    if (queue.Any(p => string.Equals(p.SourcePath, file, StringComparison.OrdinalIgnoreCase))) continue;
-                    var package = await Task.Run(() => SkinPackage.Analyze(file));
-                    var validation = ImportValidation.Classify(package);
-                    if (!package.Ready || validation.HasIllegal || package.Units.Count == 0)
-                    {
-                        errors.Add(Path.GetFileName(file) + "  " + (validation.HasIllegal ?
-                            string.Join(", ", validation.Illegal) : package.Error.Length != 0 ? package.Error :
-                            T("未识别载具", "Vehicle not identified")));
-                    }
-                    else queue.Add(package);
-                }
-                UpdateQueue();
-                if (errors.Count != 0) await Dialog(T("无法加入列表", "Could not add"), string.Join("\n", errors));
-            }
-            catch (Exception ex) { await Error(ex); }
-            finally { busy = false; }
-        }
-
-        private void Clear(object sender, RoutedEventArgs e)
-        {
-            if (busy) return;
-            queue.Clear();
-            UpdateQueue();
-        }
-
-        private async void InstallSkins(object sender, RoutedEventArgs e)
-        {
-            if (cancellation != null)
-            {
-                cancellation.Cancel();
-                Install.IsEnabled = false;
-                ImportProgress.Text = T("正在停止并恢复…", "Stopping and restoring…");
-                return;
-            }
-            if (busy || !HasGame || queue.Count == 0) return;
-            busy = true;
-            try
-            {
-                var plan = Importer.Build(queue);
-                if (plan.Missing.Count > 0)
-                {
-                    string missing = string.Join("\n", plan.Missing.Select(u => u.Title));
-                    if (Config.MissingFolderPolicy == 2)
-                    {
-                        await Dialog(T("缺少载具目录，自动创建已关闭", "Missing folders, creation disabled"), missing);
-                        return;
-                    }
-                    if (Config.MissingFolderPolicy == 0 && await Dialog(T("缺少载具目录", "Missing vehicle folders"),
-                        missing, T("创建目录", "Create folders")) != ContentDialogResult.Primary) return;
-                    var failures = TemplateFolders.CreateMany(plan.Missing).Where(f => f.Result == FolderCreateResult.Failed).ToArray();
-                    if (failures.Length > 0) throw new IOException(string.Join("\n", failures.Select(f => f.Error)));
-                    plan = Importer.Build(queue);
-                }
-                if (plan.Targets.Count == 0 || plan.Missing.Count > 0) return;
-                var rows = new StackPanel { Spacing = 10 };
-                var names = new List<TextBox>();
-                foreach (var target in plan.Targets)
-                {
-                    var name = new TextBox { Header = target.Unit.Title, Text = target.SkinName };
-                    rows.Children.Add(name);
-                    names.Add(name);
-                }
-                var policy = new ComboBox { Header = T("同名涂装", "Name conflicts"), SelectedIndex = 0 };
-                policy.Items.Add(T("自动改名", "Rename"));
-                if (Config.Backup) policy.Items.Add(T("备份后覆盖", "Back up and overwrite"));
-                policy.Items.Add(T("跳过", "Skip"));
-                policy.SelectedIndex = 0;
-                rows.Children.Add(policy);
-                if (await Dialog(T("确认导入", "Confirm import"), new ScrollViewer { Content = rows, MaxHeight = 420 },
-                    T("导入", "Import")) != ContentDialogResult.Primary) return;
-                for (int i = 0; i < names.Count; i++)
-                {
-                    var target = plan.Targets[i];
-                    target.SkinName = names[i].Text.Trim();
-                    target.Policy = policy.SelectedIndex == 0 ? SkinConflictPolicy.Rename :
-                        Config.Backup && policy.SelectedIndex == 1 ? SkinConflictPolicy.Overwrite : SkinConflictPolicy.Skip;
-                    if (!Importer.TryTargetDir(target, out _)) throw new ArgumentException(T("涂装文件夹名无效", "Invalid skin folder name"));
-                }
-                Navigation.IsPaneVisible = false;
-                ChooseFile.IsEnabled = ChooseFolder.IsEnabled = ClearQueue.IsEnabled = false;
-                Install.Content = T("取消", "Cancel");
-                Progress.Visibility = Visibility.Visible;
-                cancellation = new CancellationTokenSource();
-                var token = cancellation.Token;
-                long last = 0;
-                var result = await Task.Run(() => Importer.Execute(plan, (done, total, name) =>
-                {
-                    long now = Environment.TickCount64;
-                    if (now - last < 50 && done != total && !token.IsCancellationRequested) return;
-                    last = now;
-                    DispatcherQueue.TryEnqueue(() =>
-                    {
-                        Progress.Value = total == 0 ? 0 : Math.Min(100, done * 100.0 / total);
-                        ImportProgress.Text = name + "  ·  " + Util.HumanSize(done);
-                    });
-                }, () => token.IsCancellationRequested));
-                foreach (var target in result.DoneTargets)
-                    ImportHistory.Record(target.Package.Fingerprint, target.Unit.UnitId, target.TargetDir);
-                queue.RemoveAll(p => plan.Targets.Where(t => t.Package == p).All(t => result.DoneTargets.Contains(t)));
-                string summary = T("已导入 ", "Imported ") + result.Done.Count + "  ·  " +
-                    T("已跳过 ", "Skipped ") + result.Skipped.Count + "  ·  " + T("失败 ", "Failed ") + result.Failed.Count;
-                await Dialog(T("导入结果", "Import results"), summary + "\n" + string.Join("\n", result.Failed));
-            }
-            catch (Exception ex) { await Error(ex); }
-            finally
-            {
-                cancellation?.Dispose();
-                cancellation = null;
-                Navigation.IsPaneVisible = true;
-                ChooseFile.IsEnabled = ChooseFolder.IsEnabled = true;
-                Install.Content = T("开始导入", "Import");
-                Progress.Visibility = Visibility.Collapsed;
-                ImportProgress.Text = "";
-                UpdateQueue();
-                busy = false;
-            }
         }
 
         private async void RefreshSkinList(object sender, RoutedEventArgs e)
@@ -239,7 +91,14 @@ namespace WtSkin.WinUI
         private async void LoadVehicleImage(object sender, RoutedEventArgs e)
         {
             var image = (Image)sender;
-            if (image.DataContext is not Row row || row.Vehicle == null || image.Source != null) return;
+            var row = image.DataContext;
+            string id = row switch
+            {
+                UnitRow unit => unit.Unit.UnitId,
+                Row card => card.Vehicle?.Skin.UnitId,
+                _ => null
+            };
+            if (string.IsNullOrEmpty(id) || image.Source != null) return;
             // Only realized cards request icons. Serialize access to the shared bitmap cache.
             await thumbnailGate.WaitAsync();
             try
@@ -248,7 +107,7 @@ namespace WtSkin.WinUI
                 using var data = new MemoryStream();
                 await Task.Run(() =>
                 {
-                    var bitmap = VehicleIcons.Get(row.Vehicle.Skin.UnitId);
+                    var bitmap = VehicleIcons.Get(id);
                     bitmap.Save(data, System.Drawing.Imaging.ImageFormat.Png);
                 });
                 if (!image.IsLoaded || image.DataContext != row) return;
