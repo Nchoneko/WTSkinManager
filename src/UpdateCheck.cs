@@ -92,22 +92,25 @@ namespace WtSkin
 
         public bool IsFresh
         {
-            get
-            {
-                return LastCheck != DateTime.MinValue &&
-                       DateTime.Now - LastCheck <= TimeSpan.FromMinutes(UpdateService.CacheMinutes);
-            }
+            get { return IsFreshAt(DateTime.Now); }
+        }
+
+        internal bool IsFreshAt(DateTime now)
+        {
+            TimeSpan age = now - LastCheck;
+            return LastCheck != DateTime.MinValue && age >= TimeSpan.Zero &&
+                   age < TimeSpan.FromMinutes(UpdateService.CacheMinutes);
         }
     }
 
     /// <summary>
     /// GitHub Releases 检查：只访问 settings.ini 里配置的官方端点，不经过第三方代理/镜像。
-    /// 10 秒超时、必带 User-Agent、10 分钟缓存、全部异常安全降级，并把结果写进
+    /// 10 秒超时、必带 User-Agent、1 分钟缓存、全部异常安全降级，并把结果写进
     /// CacheDir\update-cache.ini。
     /// </summary>
     internal static class UpdateService
     {
-        public const int CacheMinutes = 10;
+        public const int CacheMinutes = 1;
         public const int TimeoutMs = 10000;
         public static string UserAgent
         {
@@ -217,14 +220,14 @@ namespace WtSkin
             UpdateCache cache = ReadCache();
             if (cache != null && cache.IsFresh)
             {
-                // 手动检查遇到失败缓存时允许立刻重试；成功的缓存 10 分钟内直接复用。
+                // 手动检查遇到失败缓存时允许立刻重试；成功的缓存 1 分钟内直接复用。
                 bool retryFailure = !silent && string.Equals(cache.LastState, "failed", StringComparison.OrdinalIgnoreCase);
                 if (!retryFailure)
                 {
                     UpdateCheckResult cached = FromCache(cache);
                     if (cached != null)
                     {
-                        Config.Log("更新检查：" + tag + " 命中 10 分钟缓存 → " +
+                        Config.Log("更新检查：" + tag + " 命中 " + CacheMinutes + " 分钟缓存 → " +
                                    (cached.Failure != UpdateFailure.None ? "失败/" + cached.FailureText : "版本 " + cached.VersionText));
                         return cached;
                     }
@@ -578,7 +581,7 @@ namespace WtSkin
                         body = Convert.ToBase64String(Encoding.UTF8.GetBytes(cache.Body));
                     }
                     StringBuilder sb = new StringBuilder();
-                    sb.AppendLine("# 更新检查缓存；10 分钟内复用，避免重复请求 GitHub");
+                    sb.AppendLine("# 更新检查缓存；" + CacheMinutes + " 分钟内复用，避免重复请求 GitHub");
                     sb.AppendLine("lastCheckTime=" + (cache.LastCheck == DateTime.MinValue
                         ? ""
                         : cache.LastCheck.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)));

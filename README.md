@@ -21,7 +21,7 @@
 3. 升级前关闭管理器，核对安装器识别的原目录。原地升级保留配置。根目录的 `WTSkinManager.exe` 用于启动，`app` 存放运行时，`data` 默认存放用户数据。
 4. 首次启动请阅读[用户协议](USER_AGREEMENT.md)。在 **设置 → 使用偏好 → 游戏目录** 自动检测或手动选择 War Thunder 根目录。选择包含 `UserSkins` 的上一级目录。
 
-**检查更新**　可在「设置 → 更新与日志」开启启动检查，或手动检查、下载安装包并在校验通过后启动安装。3.9.36 及后续版本按正式版发布日期检查，同版本不会重复提示。3.9.35 及更早版本请手动升级。
+**检查更新**　检查结果缓存 1 分钟。已安装早期 v1.0.0.2 的用户请手动下载同版本安装包升级。可在「设置 → 更新与日志」开启启动检查，或手动检查、下载安装包并在校验通过后启动安装。3.9.36 及后续版本按正式版发布日期检查，同版本不会重复提示。3.9.35 及更早版本请手动升级。
 
 <a id="import-zh"></a>
 
@@ -110,7 +110,7 @@ Manage custom War Thunder skins and voice packs on Windows. When a ZIP contains 
 3. Close the manager before upgrading and check the installation path detected by setup. In-place upgrades preserve settings. Launch `WTSkinManager.exe` from the installation root. Runtime files live in `app` and user data defaults to `data`.
 4. Read the [user agreement](USER_AGREEMENT.md). Under **Settings → Preferences**, auto-detect or select the War Thunder root folder containing `UserSkins`. Switch languages under **Settings → Appearance → Language**.
 
-Enable startup checks or open **Updates and logs** to check manually, download a verified update and launch setup. From 3.9.36 onward, update checks use stable release dates and skip the current version. Upgrade manually from 3.9.35 or earlier.
+Checks reuse cached results for one minute. If you installed the earlier v1.0.0.2 build, download the replacement installer manually. Enable startup checks or open **Updates and logs** to check manually, download a verified update and launch setup. From 3.9.36 onward, update checks use stable release dates and skip the current version. Upgrade manually from 3.9.35 or earlier.
 
 <a id="import-en"></a>
 

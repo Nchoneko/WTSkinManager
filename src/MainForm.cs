@@ -1161,7 +1161,7 @@ namespace WtSkin
                     else
                     {
                         Config.Log("自动检查更新：当前已是最新版本 " + BuildInfo.DisplayVersion +
-                                   (result.FromCache ? Lang.T("（10 分钟缓存）", " (10-minute cache)") : ""));
+                                   (result.FromCache ? Lang.T("（" + UpdateService.CacheMinutes + " 分钟缓存）", " (" + UpdateService.CacheMinutes + "-minute cache)") : ""));
                     }
                 });
             }

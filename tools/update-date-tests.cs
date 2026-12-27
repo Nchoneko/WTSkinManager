@@ -60,6 +60,12 @@ internal static class UpdateDateTests
             UpdateService.MarkNotified(Base);
             Check(!UpdateService.ShouldNotify(Before) && !UpdateService.ShouldNotify(Base) &&
                 UpdateService.ShouldNotify(After), "notification deduplication");
+            var cache = UpdateService.ReadCache();
+            DateTime checkedAt = cache.LastCheck;
+            Check(cache.IsFreshAt(checkedAt.AddSeconds(59)), "cached before one minute");
+            Check(!cache.IsFreshAt(checkedAt.AddMinutes(1)), "expires at exactly one minute");
+            Check(!cache.IsFreshAt(checkedAt.AddSeconds(61)), "expired after one minute");
+            Check(!cache.IsFreshAt(checkedAt.AddSeconds(-1)), "clock rollback invalidates cache");
             string hash = UpdateDownloader.HashFile(Config.CurrentExe);
             ReleaseDates.Record(folder, AppInfo.VersionText, Base, hash);
             if (ReleaseDates.Baseline() != baseline) throw new Exception("Installed date not restored");
