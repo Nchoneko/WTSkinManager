@@ -8,6 +8,15 @@
 
 ## 1.0.0.1 — 2026-12-27
 
+### 安装与目录优化 / Installation and folder layout
+
+- 安装器自动识别旧版目录，支持原地升级，保留原快捷方式。运行时和语言文件集中到 app，设置、图标包、语音包记录和备份默认迁移到 data。
+- Setup detects the previous installation and supports in-place upgrades. Existing shortcuts still work. Runtime files move to app and user data defaults to data.
+- 仅清理校验值匹配的旧运行时文件。遇到目录冲突或待恢复任务时保留原数据路径。
+- Cleanup removes only matching old runtime files. Data stays in place if a directory conflict or pending recovery prevents migration.
+- 已安装 1.0.0.1 的用户请手动下载本页新版安装包，关闭程序后在原目录安装。同版本不会再次自动提示。
+- If you already use 1.0.0.1, download the updated installer manually, close the app and install in the same folder. Automatic checks skip the same version.
+
 ### WinUI 3
 
 - 迁移主窗口、涂装管理、导入、语音包和设置，恢复载具卡片、网站入口及四列宽屏布局。

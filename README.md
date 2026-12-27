@@ -9,7 +9,7 @@
 > 当前版本 **v1.0.0.1**（WinUI 3）。
 
 > 3.9.36 是三段式过渡版，WinUI 3 正式版采用四段数字版本号。历史版本 A.B.C 迁移为 0.A.B.C。
-> 3.9.36 可按发布日期检测新版，3.9.35 及更早版本请手动下载安装包。WinUI 3 采用独立安装目录与配置。
+> 3.9.36 可按发布日期检测新版，3.9.35 及更早版本请手动下载安装包。WinUI 3 安装器默认选择已识别的旧版目录，原地升级时保留配置。根目录的 `WTSkinManager.exe` 用于启动，`app` 存放运行时，`data` 存放用户数据。
 > 每版都应新建正式 GitHub Release，使用新 tag 和更晚的 UTC 发布日期。客户端按 published_at 检查更新，仅替换旧附件不会触发更新。
 >
 > 使用前请阅读 [用户协议](USER_AGREEMENT.md)；首次启动会要求同意协议。
@@ -39,7 +39,7 @@
 
 1. 从 [Releases](https://github.com/Nchoneko/WTSkinManager/releases/latest) 下载 `WTSkinManager.exe`；
 2. 运行后选择安装目录与游戏目录；
-3. 如需载具图标，单独下载图标包（见下）并把 `vehicles.zip` 放到 `WTSkinManager.WinUI.exe` 同级目录或 `assets` 子目录，重启程序生效。
+3. 如需载具图标，单独下载图标包（见下）并通过设置导入 `vehicles.zip`，或放到程序数据目录（默认 `data`）后重启。
 
 ### 图标包（单独下载）
 
@@ -97,7 +97,7 @@ A small Windows tool for *War Thunder* third-party custom skins: drag skin packa
 
 > Current version **v1.0.0.1** (WinUI 3).
 
-> Version 3.9.36 detects updates by publication date. Older versions require manual installation. WinUI 3 uses a separate application folder and settings.
+> Version 3.9.36 detects updates by publication date. Older versions require manual installation. The WinUI 3 installer defaults to the detected installation folder and preserves settings during an in-place upgrade. The root launcher is `WTSkinManager.exe`, with the runtime under `app` and user files under `data`.
 > 3.9.36 is the transition release. WinUI 3 releases use four numeric groups. Historical A.B.C versions become 0.A.B.C.
 > Publish each version as a new stable GitHub Release with a new tag and a later UTC publication date. Replacing assets on an old release does not trigger an update.
 >
@@ -124,7 +124,7 @@ A small Windows tool for *War Thunder* third-party custom skins: drag skin packa
 
 1. Download `WTSkinManager.exe` from [Releases](https://github.com/Nchoneko/WTSkinManager/releases/latest).
 2. Run it and choose the install folder and game folder.
-3. For vehicle icons, download the icon pack separately (see below) and place `vehicles.zip` next to `WTSkinManager.WinUI.exe` (or in an `assets` sub-folder), then restart the app.
+3. For vehicle icons, download the icon pack separately (see below) and import `vehicles.zip` in Settings or place it in the data folder (default `data`) and restart the app.
 
 ### Icon pack (separate download)
 

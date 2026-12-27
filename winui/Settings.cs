@@ -208,7 +208,7 @@ namespace WtSkin.WinUI
             }, Config.MissingFolderPolicy, index => Config.MissingFolderPolicy = index);
             var folders = Section(T("程序数据目录", "App data folder"));
             folders.Children.Add(Note(Config.InstallDir));
-            Actions(folders, ActionButton(T("打开程序目录", "Program folder"), (_, _) => OpenDirectory(Config.ExeDir)),
+            Actions(folders, ActionButton(T("打开程序目录", "Program folder"), (_, _) => OpenDirectory(App.ProgramFolder)),
                 ActionButton(T("备份", "Backups"), (_, _) => OpenDirectory(Config.BackupDir)),
                 ActionButton(T("查看导入日志", "Import logs"), (_, _) => OpenDirectory(Config.LogDir)));
             folders.Children.Add(ActionButton(T("历史版本", "Version history"), ShowHistory));
@@ -299,11 +299,11 @@ namespace WtSkin.WinUI
                 var paths = await PickFiles(".zip");
                 if (paths.Length > 0) await SetIconPack(paths[0]);
             }), ActionButton(T("删除图标包", "Remove icons"), async (_, _) => await SetIconPack(null)),
-                ActionButton(T("打开程序目录", "Program folder"), (_, _) => OpenDirectory(Config.ExeDir)));
+                ActionButton(T("打开程序目录", "Program folder"), (_, _) => OpenDirectory(App.ProgramFolder)));
             RefreshIconStatus();
         }
 
-        private static string IconPath => Path.Combine(Config.ExeDir, "vehicles.zip");
+        private static string IconPath => Path.Combine(App.Installed ? Config.InstallDir : Config.ExeDir, "vehicles.zip");
 
         private void RefreshIconStatus()
         {
@@ -328,6 +328,7 @@ namespace WtSkin.WinUI
                 await Task.Run(() =>
                 {
                     if (source == null) { File.Delete(target); return; }
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
                     File.Copy(source, temp);
                     using (var zip = ZipFile.OpenRead(temp))
                     {
