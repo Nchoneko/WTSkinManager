@@ -1,174 +1,203 @@
-# 战雷涂装管理器（WTSkinManager）
+<a id="zh"></a>
 
-一个 Windows 小工具：把《战争雷霆》第三方自定义涂装包拖进来，自动识别所属载具，导入到游戏 `UserSkins` 的载具目录下；同时提供涂装备份/还原、删除、重命名、占用统计与载具图标显示。
+# 战雷涂装管理器 · WTSkinManager
 
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Latest Release](https://img.shields.io/github/v/release/Nchoneko/WTSkinManager)](https://github.com/Nchoneko/WTSkinManager/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2B-0078D6.svg)](#运行要求)
+**简体中文** · [English](#en)　|　[下载最新版](https://github.com/Nchoneko/WTSkinManager/releases/latest) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/Nchoneko/WTSkinManager/issues)
 
-> 当前版本 **v1.0.0.2**（WinUI 3）。
+在 Windows 上为《战争雷霆》安装和管理自定义涂装与语音包。一个压缩包里有多个国家的同型载具时，可以对照图标、载具 ID 和目标目录，只安装勾选的部分。
 
-> 3.9.36 是三段式过渡版，WinUI 3 正式版采用四段数字版本号。历史版本 A.B.C 迁移为 0.A.B.C。
-> 3.9.36 可按发布日期检测新版，3.9.35 及更早版本请手动下载安装包。WinUI 3 安装器默认选择已识别的旧版目录，原地升级时保留配置。根目录的 `WTSkinManager.exe` 用于启动，`app` 存放运行时，`data` 存放用户数据。
-> 从 v1.0.0.2 起，应用内更新日志、CHANGELOG 和 GitHub 发布说明只使用简体中文。
-> 每版都应新建正式 GitHub Release，使用新 tag 和更晚的 UTC 发布日期。客户端按 published_at 检查更新，仅替换旧附件不会触发更新。
->
-> 使用前请阅读 [用户协议](USER_AGREEMENT.md)；首次启动会要求同意协议。
+**v1.0.0.2 · WinUI 3**　[安装与升级](#install-zh) · [导入涂装](#import-zh) · [涂装管理](#skins-zh) · [语音包](#voice-zh) · [设置与图标包](#settings-zh) · [构建](#build)
+
+![涂装管理中选中伊朗 F-14A，右侧列出两款涂装](docs/winui/skins.png)
+
+> 截图来自 v1.0.0.2 的示例目录。载具图标包单独下载。项目与 Gaijin Entertainment 无隶属关系。
+
+<a id="install-zh"></a>
+
+## 安装与升级
+
+1. 在 [GitHub Releases](https://github.com/Nchoneko/WTSkinManager/releases/latest) 下载 **`WTSkinManager.exe`**。支持 Windows 10 2004 及以上或 Windows 11 x64，安装包包含 .NET 10 和 Windows App SDK 运行时。
+2. 如需校验，在下载目录运行 `certutil -hashfile WTSkinManager.exe SHA256`，与同一版的 `WTSkinManager.exe.sha256` 比对。`updates.dat` 是更新日志，无需手动安装。
+3. 升级前关闭管理器，核对安装器识别的原目录。原地升级保留配置。根目录的 `WTSkinManager.exe` 用于启动，`app` 存放运行时，`data` 默认存放用户数据。
+4. 首次启动请阅读[用户协议](USER_AGREEMENT.md)。在 **设置 → 使用偏好 → 游戏目录** 自动检测或手动选择 War Thunder 根目录。选择包含 `UserSkins` 的上一级目录。
+
+**检查更新**　可在「设置 → 更新与日志」开启启动检查，或手动检查、下载安装包并在校验通过后启动安装。3.9.36 及后续版本按正式版发布日期检查，同版本不会重复提示。3.9.35 及更早版本请手动升级。
+
+<a id="import-zh"></a>
+
+## 导入涂装
+
+![导入队列中四架 F-35A 只有两架已勾选，另外两架缺少目标文件夹](docs/winui/import.png)
+
+1. 从侧栏打开 [War Thunder Live](https://live.warthunder.com/feed/all/) 或 [WTliker](https://wtliker.com/) 获取涂装。在「导入涂装」拖入 ZIP 或已解压的文件夹，也可以用右上角按钮选择。支持多个包排队、移除单个包、清空列表和取消识别。
+2. 选中左侧包，核对文件数、大小和已选载具。程序根据 `.blk` 和目录结构识别载具。悬停可查看预览、等级、各模式分房权重和上次导入时间，显示内容取决于可用数据。识别有误时，用「指定载具」搜索名称或 ID，也可输入 ID。
+3. **缺少文件夹**时，可在游戏内为该载具创建涂装模板，然后点击「刷新文件夹」。也可在使用偏好中选择每次询问、自动创建或关闭创建。仍无目标目录的项目会跳过。
+4. 勾选载具，点「导入选中」。确认页可修改或还原涂装文件夹名、核对目标路径，遇到同名可选自动改名、备份后覆盖或跳过。关闭导入前备份后，覆盖选项不可用。
+5. 查看进度、结果和跳过的文件。可取消导入，等待停止和恢复完成。下次启动若检测到未完成的操作，可按提示恢复，并在 `recovery` 中保留恢复前的文件。
+
+**导入限制**　每个涂装包最多 5,000 个文件，单文件最大 512 MiB，解压后合计最多 4 GiB。涂装文件夹名最多 64 个字符。
+
+例如，给德国 F-35A 安装名为 `Winter` 的涂装，目标为 `UserSkins/template_f_35a_germany/Winter/`。同一载具可以保留多个涂装子目录。点击「打开 UserSkins」可直接检查结果。
+
+<a id="skins-zh"></a>
+
+## 涂装管理
+
+- 按载具名称、国家、目录或涂装名搜索。卡片随窗口宽度排列，最多四列，显示图标、简称、全名、国家、目录和涂装数量。简体中文优先使用科技树简称。遇到同名载具，请核对国家标记和目录 ID。
+- 点击卡片，在右侧勾选一项或多项涂装，打开文件夹、备份或删除。删除需要确认，备份成功后才会删除选中项。手动调整磁盘目录后点击「刷新」。
+- 在 **设置 → 使用偏好** 打开备份目录或查看导入日志。手动恢复前先保留当前文件，再将备份中的涂装放回对应载具目录并刷新。请另外保存重要文件。
+
+<a id="voice-zh"></a>
+
+## 语音包
+
+![语音包页面展示按基名归组的两张来源未知卡片](docs/winui/voices.png)
+
+| 操作 | 实际行为 |
+| --- | --- |
+| 导入 | 在语音包页面拖入 ZIP 或 `.bank`。同一 ZIP 按包管理，文件平铺至 `sound/mod`。跳过以 `#` 开头或含 `READ_ME` 的说明包。同名可跳过、备份后覆盖或取消。 |
+| 查看 | 刷新扫描磁盘。没有导入记录时，`X.bank` 与 `X.assets.bank` 合为一张「来源未知」卡片。可看大小、文件数、状态，打开所在文件夹。 |
+| 停用或恢复 | 禁用会将文件移到程序数据目录的 `voice-disabled`，卡片保留。可筛选「全部 / 已禁用」。重新启用遇到同名文件会停止，避免覆盖。重新导入已禁用的包会保持禁用。下次启动游戏生效。 |
+| 更改信息 | 编辑显示名、简介、封面和来源链接。封面支持 PNG、JPG、JPEG、WebP，最大 5 MB。填写 `live.warthunder.com` 的 HTTPS 链接可获取封面和简介，支持重新抓取、清除封面和恢复自动。手动内容优先，改名不改磁盘文件。 |
+| 删除 | 确认后先备份再删除，已禁用的包也可删除。 |
+
+**全局开关与单包开关分开管理。** 首次进入时，程序可检查游戏根目录 `config.blk` 的 `sound` 段。`enable_mod:b=yes` 和 `fmod_sound_enable:b=yes` 都需要开启。仅在确认「备份并修改」后写入配置。可以拒绝，在「设置 → 界面设置」关闭检测或重置提示。关闭检测不会关闭游戏模组，也不会阻止导入。
+
+<a id="settings-zh"></a>
+
+## 设置与图标包
+
+<details>
+<summary>查看设置截图</summary>
+
+![界面设置中的主题、缩放、动画、语言和语音包检测](docs/winui/settings.png)
+
+</details>
+
+| 分区 | 可用功能 |
+| --- | --- |
+| 界面设置 | 暗夜琥珀、军绿战术、冷蓝夜航、纸白四种主题，75%–150% 缩放、动画、中英文切换、语音配置检测与提示重置 |
+| 使用偏好 | 游戏目录、导入前备份、保留最近 1–50 份自动备份、缺失目录策略、程序目录、备份及导入日志 |
+| 发布者签名 | 查看、补装或移除当前用户的受信任发布者证书。仅在了解并信任证书来源时安装。安装证书不会为未签名的程序添加签名。 |
+| 更新与日志 | 启动检查、手动更新、发布页、上次检查时间、更新日志和更早版本 |
+| 涂装包下载 | 下载入口、导入或删除载具图标包、查看图标包状态 |
+| 关于 | 版本信息、问题反馈、开源协议和赞助 |
+
+**卡片没有图片？** 载具图标包约 291 MB，单独分发。下载后如有外层压缩包，请解压到得到 `vehicles.zip` 为止。进入「设置 → 涂装包下载」，拖入或选择这个 ZIP。没有图标包时显示占位图，仍可导入涂装。
+
+[百度网盘](https://pan.baidu.com/s/1DMcRFAl16eaxmwVnKb-lEA?pwd=bedy) · [夸克网盘](https://pan.quark.cn/s/dad0fa59501a) · [123 云盘](https://1816316610.share.123pan.cn/123pan/mqhqVv-QiRG3?pwd=ilAq#) · [Google Drive](https://drive.google.com/file/d/1Xgo_oAew1j6c37l1pP0UnnIR8sXJ6fiU/view?usp=sharing)
+
+[返回顶部](#zh) · [构建与许可](#build)
 
 ---
 
-**语言 / Language：** [![简体中文](https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-current-2f81f7?style=for-the-badge)](#战雷涂装管理器wtskinmanager) [![English](https://img.shields.io/badge/English-switch-24292f?style=for-the-badge)](#wtskinmanager-english)
+<a id="en"></a>
 
-## 功能
+# WTSkinManager
 
-- **按载具导入**：拖入压缩包或文件夹后，在右侧勾选要安装的载具。悬停可查看载具预览与分房信息。缺少目标目录时，可先在游戏中创建模板，再点击「刷新文件夹」。
-- **科技树名称**：简体中文界面优先显示游戏科技树简称。载具名称前的标记有助于区分不同国家的同型号载具。
+[简体中文](#zh) · **English**　|　[Download](https://github.com/Nchoneko/WTSkinManager/releases/latest) · [Changelog in Chinese](CHANGELOG.md) · [Report an issue](https://github.com/Nchoneko/WTSkinManager/issues)
 
-[下载 v1.0.0.2 安装包](https://github.com/Nchoneko/WTSkinManager/releases/download/v1.0.0.2/WTSkinManager.exe) · [查看中文更新日志](CHANGELOG.md)
+Manage custom War Thunder skins and voice packs on Windows. When a ZIP contains skins for several variants, check the vehicle ID, nation badge and destination before choosing which ones to install.
 
-- **识别**：读取涂装包中的 `.blk` 文件名与目录结构，匹配具体载具。
-- **两级结构**：写入 `UserSkins\template_<机型代号>\<涂装名>\`，同一载具可放多个涂装，互不覆盖；旧结构兼容。
-- **自定义名称**：导入时可修改涂装文件夹名，实时校验、路径预览，同名冲突支持改名/覆盖/跳过，覆盖前自动备份。
-- **管理**：右栏展开载具下的涂装，支持勾选、全选、备份、删除、重命名、排序、打开文件夹；删除只删子目录，保留 `template_` 载具目录。
-- **占用统计**：后台扫描涂装大小，左栏显示涂装数量与总占用。
-- **缺失目录处理**：可设置「每次询问 / 自动创建 / 关闭」，确认后创建空 `template_` 目录。
-- **更新**：应用内检查更新，可选国内镜像（`gh-proxy.com`，推荐）或 GitHub 源；延迟 2 秒重启，避免单实例冲突。
-- **图标**：载具图标与等级/权重离线显示；内置 3758 条载具数据、1822 条等级/权重；图标包清单 3679 条（3678 个可用图标），独立分发，不随程序发布。
+**v1.0.0.2 · WinUI 3**　[Install](#install-en) · [Import](#import-en) · [Manage skins](#skins-en) · [Voice packs](#voice-en) · [Settings](#settings-en) · [Build](#build)
 
-## 运行要求
+<a id="install-en"></a>
 
-- Windows 10 2004 或更高版本、Windows 11（x64）
-- 安装包包含 .NET 10 与 Windows App SDK 运行时
-- 已安装《战争雷霆》，并能定位到包含 `UserSkins` 的游戏目录
+## Install or upgrade
 
-## 下载与安装
+1. Download **`WTSkinManager.exe`** from [GitHub Releases](https://github.com/Nchoneko/WTSkinManager/releases/latest). Windows 10 version 2004 or later or Windows 11 x64 is required. The installer includes .NET 10 and the Windows App SDK runtime.
+2. To verify the download, run `certutil -hashfile WTSkinManager.exe SHA256` and compare the result with `WTSkinManager.exe.sha256` from the same release. The app reads release notes from `updates.dat` automatically.
+3. Close the manager before upgrading and check the installation path detected by setup. In-place upgrades preserve settings. Launch `WTSkinManager.exe` from the installation root. Runtime files live in `app` and user data defaults to `data`.
+4. Read the [user agreement](USER_AGREEMENT.md). Under **Settings → Preferences**, auto-detect or select the War Thunder root folder containing `UserSkins`. Switch languages under **Settings → Appearance → Language**.
 
-1. 从 [Releases](https://github.com/Nchoneko/WTSkinManager/releases/latest) 下载 `WTSkinManager.exe`；
-2. 运行后选择安装目录与游戏目录；
-3. 如需载具图标，单独下载图标包（见下）并通过设置导入 `vehicles.zip`，或放到程序数据目录（默认 `data`）后重启。
+Enable startup checks or open **Updates and logs** to check manually, download a verified update and launch setup. From 3.9.36 onward, update checks use stable release dates and skip the current version. Upgrade manually from 3.9.35 or earlier.
 
-### 图标包（单独下载）
+<a id="import-en"></a>
 
-图标属于第三方素材，**不随 exe、发行 zip 或 GitHub Release 提供**。可通过以下网盘获取，解压后得到 `vehicles.zip`：
+## Import skins
 
-- 百度网盘：https://pan.baidu.com/s/1DMcRFAl16eaxmwVnKb-lEA?pwd=bedy
-- 夸克网盘：https://pan.quark.cn/s/dad0fa59501a
-- 123 云盘：https://1816316610.share.123pan.cn/123pan/mqhqVv-QiRG3?pwd=ilAq#
-- Google Drive: https://drive.google.com/file/d/1Xgo_oAew1j6c37l1pP0UnnIR8sXJ6fiU/view?usp=sharing
+![Two of four F-35A variants selected in a sample import](docs/winui/import.png)
 
-图标包约 291 MB（单文件，非分卷），下载后解压即可得到 `vehicles.zip`。也可以在「设置 → 涂装包」里把 `vehicles.zip` 直接拖入导入。
+1. Find skins through the [War Thunder Live](https://live.warthunder.com/feed/all/) or [WTliker](https://wtliker.com/) sidebar links. Drop ZIPs or extracted folders into **Import skins**, or use the file and folder pickers. Queue multiple packages, remove individual entries, clear the list or cancel scanning.
+2. Select a package to review its size, files and vehicle matches. Detection uses `.blk` names and folder structure. Hover for a preview, rank, mode-specific battle ratings and previous import time when available. To correct a match, search by name or ID or enter an ID manually.
+3. For missing folders, create a template in the game and refresh the folder list. Preferences can prompt, create folders automatically or leave them missing. Targets still missing at import time are skipped.
+4. Check the vehicles to install. Review destinations, edit or reset folder names, and choose automatic renaming, backup before overwrite or skipping for conflicts. Disabling backups removes the overwrite option.
+5. Review progress and skipped files. If you cancel, wait for recovery to finish. After an interruption, the next launch can offer to restore files and keep the current copies under `recovery`.
 
-## 从源码构建
+**Import limits**　Each skin package can contain up to 5,000 files, 512 MiB per file and 4 GiB total uncompressed. Skin folder names are limited to 64 characters.
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File winui/build-installer.ps1 -OutputDir out/winui-v1.0.0.2
-```
+For example, `UserSkins/template_f_35a_germany/Winter/` holds one skin for the German F-35A. Each vehicle can have several skin folders. Use **Open UserSkins** to inspect the result.
 
-- 需要 .NET 10 SDK 和 Inno Setup 6（含简体中文语言文件）。安装包、SHA-256 校验文件和更新日志放在指定的新目录中。
-- 仓库**不包含**第三方载具图标；缺少 `assets/vehicles/*.png` 时构建仍可成功，只是不生成 `vehicles.zip`；
-- 使用 `build/build.ps1` 构建旧版 WinForms，产物为 `out/WTSkinManager.exe`。WinUI 3 安装包使用 `winui/setup.iss` 和独立的 .NET 10 发布目录。
+<a id="skins-en"></a>
 
-## 开源与素材许可
+## Manage skins
 
-- 代码：Apache License 2.0，见 [LICENSE](LICENSE)；
-- 第三方组件与素材说明：见 [NOTICE](NOTICE)；
-- 本仓库**不包含**《战争雷霆》载具图标、游戏原始资源或任何 Gaijin Entertainment 的二进制文件；
-- 载具图标版权归 Gaijin Entertainment 及各权利人所有，仅由用户自行从第三方网盘获取，**不在 Apache-2.0 授权范围内**；
-- 本项目为非官方第三方工具，与 Gaijin Entertainment 无隶属、合作或背书关系。
+![Selected F-14A with two sample skins](docs/winui/skins.png)
 
-## 数据来源
+Search by vehicle, nation, folder or skin name. The grid fits up to four columns. Cards show the icon, title, full name, nation, folder and skin count. Simplified Chinese prefers tech-tree names. Check the nation symbol and folder ID to distinguish variants.
 
-- 载具 ID / 名称参考公开数据项目 [War-Thunder-Datamine](https://github.com/gszabi99/War-Thunder-Datamine)；
-- 等级/权重、图标地址参考 [War Thunder Wiki](https://wiki.warthunder.com/)；
-- 数据可能存在误差，以游戏内为准。
+Select a card and check one or more skins on the right. Open the folder, back up selections or confirm deletion. The manager backs up selected skins before removing them. Refresh after external changes. **Preferences** provides access to backups and the import log. To restore manually, preserve your current files, copy the backed-up skin to its vehicle folder and refresh.
 
-## 免责声明
+<a id="voice-en"></a>
 
-本工具只读写 `UserSkins` 目录与程序自身数据目录，不修改游戏本体文件。使用前请自行备份重要涂装；因使用本工具造成的任何损失，作者不承担责任。
+## Voice packs
 
-War Thunder 是 Gaijin Entertainment 的商标。
+![Two sample voice packs grouped by base filename](docs/winui/voices.png)
+
+- Drop a ZIP or individual `.bank` files into **Voice packs**. A ZIP is managed as one pack. Banks go directly into `sound/mod`. Names starting with `#` or containing `READ_ME` are skipped. On conflicts, skip, back up and overwrite, or cancel.
+- Refresh to rescan. Untracked `X.bank` and `X.assets.bank` appear together as an unknown-source card. Inspect size, file count and status or open the containing folder.
+- Filter by **All** or **Disabled**. Disabling moves files to `voice-disabled` in app data. Re-enabling stops on filename conflicts. Reimporting a disabled pack keeps it disabled. Restart the game to apply changes. Confirming deletion backs up the pack first, including disabled packs.
+- Edit the display name, description, cover and source link. Cover files can be PNG, JPG, JPEG or WebP up to 5 MB. Use an HTTPS link on `live.warthunder.com` to fetch a preview. Refetch, clear the cover or restore automatic values. Manual fields take priority. Display names do not rename files.
+
+**Game-wide sound mods** require both `enable_mod:b=yes` and `fmod_sound_enable:b=yes` in the `sound` block of `config.blk`. On first visit, the app can check these values and offer to back up and edit the file. It only writes after confirmation. Decline, reset the prompt or disable checks under **Appearance**. This preference does not toggle sound mods or block imports.
+
+<a id="settings-en"></a>
+
+## Settings and vehicle icons
+
+<details>
+<summary>View the Appearance page</summary>
+
+![Theme, zoom, language, animation and voice checks](docs/winui/settings.png)
+
+</details>
+
+| Section | Controls |
+| --- | --- |
+| Appearance | Amber Night, Military Green, Cold Blue or Paper White, 75%–150% zoom, animations, language and voice checks |
+| Preferences | Game folder, overwrite backups, retention of 1–50 automatic backups, missing folders, program folder, backups and import log |
+| Publisher | Inspect, install or remove a trusted publisher certificate for the current user. Only trust a verified source. Installing a certificate does not sign unsigned software. |
+| Updates and logs | Startup and manual checks, release page, last check and version history |
+| Icon packs | Download links, status, import and removal |
+| About | Version, feedback, license and donations |
+
+**Missing vehicle pictures?** Download the separate icon pack (about 291 MB) from [Google Drive](https://drive.google.com/file/d/1Xgo_oAew1j6c37l1pP0UnnIR8sXJ6fiU/view?usp=sharing), [Baidu](https://pan.baidu.com/s/1DMcRFAl16eaxmwVnKb-lEA?pwd=bedy), [Quark](https://pan.quark.cn/s/dad0fa59501a) or [123 Pan](https://1816316610.share.123pan.cn/123pan/mqhqVv-QiRG3?pwd=ilAq#). Extract any outer archive, then drop or select `vehicles.zip` under **Settings → Icon packs**. Skin imports work with placeholder images too.
 
 ---
 
-# WTSkinManager (English)
+<a id="build"></a>
 
-**Language：** [![简体中文](https://img.shields.io/badge/%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-switch-24292f?style=for-the-badge)](#战雷涂装管理器wtskinmanager) [![English](https://img.shields.io/badge/English-current-2f81f7?style=for-the-badge)](#wtskinmanager-english)
+## 从源码构建 / Build from source
 
-
-A small Windows tool for *War Thunder* third-party custom skins: drag skin packages in, it identifies the vehicle, imports them into the game's `UserSkins\template_<vehicle-id>\` folders, and provides backup/restore, delete, rename, disk-usage stats and offline vehicle icons.
-
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Latest Release](https://img.shields.io/github/v/release/Nchoneko/WTSkinManager)](https://github.com/Nchoneko/WTSkinManager/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2B-0078D6.svg)](#requirements)
-
-> Current version **v1.0.0.2** (WinUI 3).
-
-> Version 3.9.36 detects updates by publication date. Older versions require manual installation. The WinUI 3 installer defaults to the detected installation folder and preserves settings during an in-place upgrade. The root launcher is `WTSkinManager.exe`, with the runtime under `app` and user files under `data`.
-> 3.9.36 is the transition release. WinUI 3 releases use four numeric groups. Historical A.B.C versions become 0.A.B.C.
-> Publish each version as a new stable GitHub Release with a new tag and a later UTC publication date. Replacing assets on an old release does not trigger an update.
->
-> Please read the [User Agreement](USER_AGREEMENT.md); you must accept it on first launch.
-
-## Features
-
-- **Detection**: reads `.blk` filenames and folder structure inside a skin package to match the vehicle.
-- **Two-level layout**: writes to `UserSkins\template_<vehicle-id>\<skin-name>\`, so multiple skins per vehicle coexist; legacy layout is still recognized.
-- **Custom folder name**: edit the skin folder name before importing, with live validation, path preview, and rename/overwrite/skip on conflicts; overwrite backs up the old folder first.
-- **Management**: expand a vehicle in the right panel to select, select-all, back up, delete, rename, sort and open skin folders. Deleting removes only sub-folders and never the `template_` vehicle folder.
-- **Disk usage**: background size scan; the left sidebar shows skin count and total size.
-- **Missing folders**: policy of "ask every time / create automatically / off"; after confirmation the app creates an empty `template_` folder.
-- **Updates**: in-app update check with a choice between a China mirror (`gh-proxy.com`, recommended) and GitHub; restart is delayed by 2 seconds to avoid single-instance conflicts.
-- **Icons**: offline vehicle icons and rank/battle-rating; 3758 vehicles and 1822 rank/BR records are built in; the icon pack lists 3679 entries (3678 available icons) and is distributed separately.
-
-## Requirements
-
-- Windows 10 2004 or later, or Windows 11 (x64)
-- The installer includes .NET 10 and Windows App SDK runtimes
-- *War Thunder* installed; the app must locate a game folder containing `UserSkins`
-
-## Download and install
-
-1. Download `WTSkinManager.exe` from [Releases](https://github.com/Nchoneko/WTSkinManager/releases/latest).
-2. Run it and choose the install folder and game folder.
-3. For vehicle icons, download the icon pack separately (see below) and import `vehicles.zip` in Settings or place it in the data folder (default `data`) and restart the app.
-
-### Icon pack (separate download)
-
-Vehicle icons are third-party artwork and are **not** included in the exe, the release zip or GitHub Releases. Download the pack from one of these cloud drives:
-
-- Baidu Pan: https://pan.baidu.com/s/1DMcRFAl16eaxmwVnKb-lEA?pwd=bedy
-- Quark: https://pan.quark.cn/s/dad0fa59501a
-- 123 Pan: https://1816316610.share.123pan.cn/123pan/mqhqVv-QiRG3?pwd=ilAq#
-- Google Drive: https://drive.google.com/file/d/1Xgo_oAew1j6c37l1pP0UnnIR8sXJ6fiU/view?usp=sharing
-
-The icon pack is about 291 MB as a single archive (not split); extract it to get `vehicles.zip`. You can also drag `vehicles.zip` into "Settings → Icon pack" to import it.
-
-## Build from source
+Windows x64 · .NET 10 SDK · Inno Setup 6 ([构建脚本 / Build script](winui/build-installer.ps1))
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File winui/build-installer.ps1 -OutputDir out/winui-v1.0.0.2
+powershell -NoProfile -ExecutionPolicy Bypass -File winui/build-installer.ps1 -OutputDir out/winui-local
 ```
 
-- Requires .NET 10 SDK and Inno Setup 6 with Simplified Chinese messages. The new output folder contains the installer, SHA-256 file and update log.
-- The repository does **not** contain third-party vehicle icons. The build still succeeds without `assets/vehicles/*.png`; it just skips generating `vehicles.zip`;
-- Legacy WinForms build via `build/build.ps1` produces `out/WTSkinManager.exe`. The WinUI 3 installer uses `winui/setup.iss` with a self-contained .NET 10 publish directory.
+- Inno Setup 需包含简体中文语言文件。每次使用新的输出目录，生成安装包、SHA-256 文件和更新日志。`build/build.ps1` 用于旧版 WinForms。
+- Include Simplified Chinese language files in Inno Setup. Use a fresh output folder for the installer, checksum and release notes. `build/build.ps1` builds the legacy WinForms client.
 
-## Open-source and artwork licensing
+**发布约定 / Release policy**　每版使用新的四段版本号、标签和正式 Release，以新的 UTC 发布时间触发更新。仅替换附件不会触发提示。从 v1.0.0.2 起，新增日志仅用简体中文。
 
-- Code: Apache License 2.0, see [LICENSE](LICENSE).
-- Third-party components and artwork: see [NOTICE](NOTICE).
-- This repository does **not** contain War Thunder vehicle icons, game assets, or any Gaijin Entertainment binary files.
-- Vehicle icon copyrights belong to Gaijin Entertainment and their respective owners. Icons are obtained by users from third-party cloud drives and are **not** covered by Apache-2.0.
-- This is an unofficial third-party tool and is not affiliated with, endorsed by, or sponsored by Gaijin Entertainment.
+Use a new four-part version, tag and stable release with a later UTC publication time. Replacing assets alone does not trigger an update. New release notes are in Simplified Chinese only.
 
-## Data sources
+## 数据、许可与使用范围 / Data, licensing and scope
 
-- Vehicle IDs / names are based on the public [War-Thunder-Datamine](https://github.com/gszabi99/War-Thunder-Datamine) project.
-- Rank / battle rating and icon URLs are based on the [War Thunder Wiki](https://wiki.warthunder.com/).
-- Data may contain errors; the in-game values are authoritative.
+- [Apache License 2.0](LICENSE) · [第三方声明 / Third-party notices](NOTICE) · [用户协议 / User agreement](USER_AGREEMENT.md)
+- 载具 ID 与名称参考 [War-Thunder-Datamine](https://github.com/gszabi99/War-Thunder-Datamine)，等级、分房权重和图标资料参考 [War Thunder Wiki](https://wiki.warthunder.com/)。数据以游戏内为准。Vehicle IDs and names use the datamine project. Ranks, battle ratings and icon references use the Wiki. In-game data takes precedence.
+- 载具图标包不随安装包、源码或 GitHub Release 分发。截图中的游戏素材归各权利人所有，不适用代码许可。Vehicle artwork belongs to its respective owners and is excluded from the code license. The icon pack is distributed separately.
+- 本工具会写入程序数据、`UserSkins`、`sound/mod`，并可在用户确认后修改 `config.blk`。请另行备份重要文件。Keep independent backups. The app writes to its data folder, skin and sound mod directories, and can edit `config.blk` with confirmation.
+- War Thunder 是 Gaijin Entertainment 的商标。本项目为独立第三方工具。War Thunder is a trademark of Gaijin Entertainment. This independent project is not affiliated with or endorsed by Gaijin Entertainment.
 
-## Disclaimer
-
-The tool only reads and writes the `UserSkins` folder and its own data folder; it does not modify game files. Back up important skins before use. The author is not liable for any loss caused by using this tool.
-
-War Thunder is a trademark of Gaijin Entertainment.
+[简体中文](#zh) · [English](#en)
