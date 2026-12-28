@@ -387,7 +387,16 @@ namespace WtSkin.WinUI
                     T("启动安装程序", "Start setup")) != ContentDialogResult.Primary) return;
                 if (!string.Equals(UpdateDownloader.HashFile(download.ExePath), download.Sha256, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException(T("安装包校验失败", "Installer verification failed"));
-                Process.Start(new ProcessStartInfo(download.ExePath) { UseShellExecute = true });
+                var guard = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "SetupGuard.exe"))
+                {
+                    UseShellExecute = false
+                };
+                guard.ArgumentList.Add("launch");
+                guard.ArgumentList.Add(Path.TrimEndingDirectorySeparator(App.ProgramFolder));
+                guard.ArgumentList.Add(download.ExePath);
+                guard.ArgumentList.Add(download.Sha256);
+                using var helper = Process.Start(guard);
+                if (helper == null) throw new IOException(T("无法启动更新助手。", "Cannot start the update helper."));
                 busy = false;
                 Close();
             }

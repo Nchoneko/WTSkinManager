@@ -1,8 +1,8 @@
 {
-  "version": "1.0.0.4",
-  "tag": "v1.0.0.4",
-  "releaseUrl": "https://github.com/Nchoneko/WTSkinManager/releases/tag/v1.0.0.4",
-  "downloadUrl": "https://github.com/Nchoneko/WTSkinManager/releases/download/v1.0.0.4/WTSkinManager.exe",
-  "sha256Url": "https://github.com/Nchoneko/WTSkinManager/releases/download/v1.0.0.4/WTSkinManager.exe.sha256",
-  "updatesUrl": "https://github.com/Nchoneko/WTSkinManager/releases/download/v1.0.0.4/updates.dat"
+  "version": "1.0.0.5",
+  "tag": "v1.0.0.5",
+  "releaseUrl": "https://github.com/Nchoneko/WTSkinManager/releases/tag/v1.0.0.5",
+  "downloadUrl": "https://github.com/Nchoneko/WTSkinManager/releases/download/v1.0.0.5/WTSkinManager.exe",
+  "sha256Url": "https://github.com/Nchoneko/WTSkinManager/releases/download/v1.0.0.5/WTSkinManager.exe.sha256",
+  "updatesUrl": "https://github.com/Nchoneko/WTSkinManager/releases/download/v1.0.0.5/updates.dat"
 }

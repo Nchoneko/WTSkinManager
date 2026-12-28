@@ -6,7 +6,7 @@
 
 在 Windows 上为《战争雷霆》安装和管理自定义涂装与语音包。一个压缩包里有多个国家的同型载具时，可以对照图标、载具 ID 和目标目录，只安装勾选的部分。
 
-**v1.0.0.4 · WinUI 3**　[安装与升级](#install-zh) · [导入涂装](#import-zh) · [涂装管理](#skins-zh) · [语音包](#voice-zh) · [设置与图标包](#settings-zh) · [构建](#build)
+**v1.0.0.5 · WinUI 3**　[安装与升级](#install-zh) · [导入涂装](#import-zh) · [涂装管理](#skins-zh) · [语音包](#voice-zh) · [设置与图标包](#settings-zh) · [构建](#build)
 
 ![涂装管理的国家筛选、搜索栏和三辆示例载具](docs/winui/skins.png)
 
@@ -20,6 +20,8 @@
 2. 如需校验，在下载目录运行 `certutil -hashfile WTSkinManager.exe SHA256`，与同一版的 `WTSkinManager.exe.sha256` 比对。`updates.dat` 是更新日志，无需手动安装。
 3. 升级前关闭管理器，核对安装器识别的原目录。原地升级保留配置。根目录的 `WTSkinManager.exe` 用于启动，`app` 存放运行时，`data` 默认存放用户数据。
 4. 首次启动请阅读[用户协议](USER_AGREEMENT.md)。在 **设置 → 使用偏好 → 游戏目录** 自动检测或手动选择 War Thunder 根目录。选择包含 `UserSkins` 的上一级目录。
+
+**单实例与覆盖安装**　重复启动会唤回同一 Windows 会话中的管理器。升级前请先完成导入。安装器会请求关闭目标目录中的管理器，退出后等待 1 秒再继续。若提示文件被占用，请关闭占用程序后重试，不要跳过运行库文件。
 
 **旧版检测不到更新？** 部分手动安装的旧版缺少发布日期。请从 [GitHub 正式发布页](https://github.com/Nchoneko/WTSkinManager/releases/latest) 下载 `WTSkinManager.exe`，关闭管理器后在原目录升级。自 v1.0.0.4 起，缺少安装发布日期时会使用内嵌的 UTC 构建时间。手动检查时会分别提示网络、限流和发布信息读取错误。
 
@@ -102,7 +104,7 @@
 
 Manage custom War Thunder skins and voice packs on Windows. When a ZIP contains skins for several variants, check the vehicle ID, nation badge and destination before choosing which ones to install.
 
-**v1.0.0.4 · WinUI 3**　[Install](#install-en) · [Import](#import-en) · [Manage skins](#skins-en) · [Voice packs](#voice-en) · [Settings](#settings-en) · [Build](#build)
+**v1.0.0.5 · WinUI 3**　[Install](#install-en) · [Import](#import-en) · [Manage skins](#skins-en) · [Voice packs](#voice-en) · [Settings](#settings-en) · [Build](#build)
 
 <a id="install-en"></a>
 
@@ -112,6 +114,8 @@ Manage custom War Thunder skins and voice packs on Windows. When a ZIP contains 
 2. To verify the download, run `certutil -hashfile WTSkinManager.exe SHA256` and compare the result with `WTSkinManager.exe.sha256` from the same release. The app reads release notes from `updates.dat` automatically.
 3. Close the manager before upgrading and check the installation path detected by setup. In-place upgrades preserve settings. Launch `WTSkinManager.exe` from the installation root. Runtime files live in `app` and user data defaults to `data`.
 4. Read the [user agreement](USER_AGREEMENT.md). Under **Settings → Preferences**, auto-detect or select the War Thunder root folder containing `UserSkins`. Switch languages under **Settings → Appearance → Language**.
+
+**Single instance and upgrades**　Launching the manager again restores the existing window in the same Windows session. Finish imports before upgrading. Setup asks the manager in the target folder to close and waits one second after it exits. If files are still in use, close the application holding them and retry. Do not skip runtime files.
 
 **Update missing?** Some older manual installations lack a release date. Download `WTSkinManager.exe` from [Releases](https://github.com/Nchoneko/WTSkinManager/releases/latest), close the manager and install in the same folder. Starting with v1.0.0.4, the app falls back to its embedded UTC build time. Manual checks distinguish connection errors, rate limits and unreadable release data.
 

@@ -30,6 +30,10 @@ try { $line = $reader.ReadToEnd().Trim() } finally { $reader.Dispose() }
 if ($line -notmatch '^buildUtc=(.+Z)$') { throw 'Missing UTC build time.' }
 $utc = [DateTime]::ParseExact($Matches[1], 'o', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
 Write-Host "Verified embedded build time: $($utc.ToString('o'))"
+# The guard must not load CLR files from the app being replaced.
+$guardCompiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+& $guardCompiler /nologo /target:winexe /platform:x64 /optimize+ "/out:$payload\SetupGuard.exe" (Join-Path $root 'build\SetupGuard.cs')
+if ($LASTEXITCODE -ne 0 -or !(Test-Path "$payload\SetupGuard.exe")) { throw 'Setup guard compilation failed.' }
 $packages = (dotnet nuget locals global-packages --list) -replace '^[^:]+:\s*',''
 $runtime = (Get-Content (Join-Path $payload 'WTSkinManager.WinUI.runtimeconfig.json') -Raw | ConvertFrom-Json).runtimeOptions.includedFrameworks
 $dotnet = Join-Path $packages ('microsoft.netcore.app.runtime.win-x64\' + $runtime[0].version)

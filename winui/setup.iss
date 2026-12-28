@@ -50,15 +50,16 @@ zh.FolderConflict=此目录中已有其他程序的 app 文件夹，请选择其
 en.FolderConflict=The app folder already exists. Choose a different installation folder.
 zh.BackupFailed=无法备份旧版程序，安装已停止。请检查磁盘空间和写入权限。
 en.BackupFailed=Could not back up the old application. Check disk space and permissions.
-zh.Running=请先关闭此目录中的战雷涂装管理器。
-en.Running=Close WTSkinManager in this folder before continuing.
+zh.Running=管理器仍在运行或安装文件被占用。请等待操作完成，关闭管理器后重试。
+en.Running=The manager is still running or files are in use. Wait for operations to finish, close the manager and retry.
 
 [Tasks]
 Name: desktopicon; Description: "{cm:DesktopShortcut}"; Flags: unchecked
 
 [Files]
+Source: "{#Payload}\SetupGuard.exe"; DestDir: "{app}\app"; Flags: ignoreversion
 Source: "flat-v1.0.0.1.sha256"; Flags: dontcopy
-Source: "{#Payload}\*"; DestDir: "{app}\app"; Excludes: "*.pdb,vehicles.zip,settings.ini"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Payload}\*"; DestDir: "{app}\app"; Excludes: "SetupGuard.exe,*.pdb,vehicles.zip,settings.ini"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; Keep the old shortcut working by using the installer as the forwarding entry point.
 Source: "{srcexe}"; DestDir: "{app}"; DestName: "WTSkinManager.exe"; Flags: external ignoreversion; Check: ReplaceLegacy
 Source: "..\LICENSE"; DestDir: "{app}\app\Licenses"; Flags: ignoreversion
@@ -250,6 +251,24 @@ begin
   end;
 end;
 
+function CloseManagers(const Folder: String; Legacy: Boolean): Boolean;
+var
+  Mode: String;
+  Code: Integer;
+begin
+  Result := False;
+  if Legacy then Mode := 'legacy' else Mode := 'check';
+  try
+    if not FileExists(ExpandConstant('{tmp}\SetupGuard.exe')) then
+      ExtractTemporaryFile('SetupGuard.exe');
+    if Exec(ExpandConstant('{tmp}\SetupGuard.exe'), Mode + ' "' + RemoveBackslashUnlessRoot(Folder) + '"',
+            ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code) then
+      Result := Code = 0;
+  except
+    Log(GetExceptionMessage);
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Legacy, Backup, Hash: String;
@@ -263,23 +282,30 @@ begin
     Exit;
   end;
   FlatUpgrade := RegisteredHere(ExpandConstant('{app}')) and FileExists(ExpandConstant('{app}\{#AppExe}'));
-  if not IsAvailable(ExpandConstant('{app}\{#AppExe}')) then
-  begin
-    Result := CustomMessage('Running');
-    Exit;
-  end;
-  if not IsAvailable(ExpandConstant('{app}\app\{#AppExe}')) then
-  begin
-    Result := CustomMessage('Running');
-    Exit;
-  end;
   Legacy := ExpandConstant('{app}\WTSkinManager.exe');
-  if not FileExists(Legacy) then Exit;
-  if not RegisteredHere(ExpandConstant('{app}')) and not IsLegacyDir(ExpandConstant('{app}')) then
+  if FileExists(Legacy) and not RegisteredHere(ExpandConstant('{app}')) and not IsLegacyDir(ExpandConstant('{app}')) then
   begin
     Result := CustomMessage('OldFolder');
     Exit;
   end;
+  if RegisteredHere(ExpandConstant('{app}')) or IsLegacyDir(ExpandConstant('{app}')) then
+  begin
+    if not CloseManagers(ExpandConstant('{app}'), IsLegacyDir(ExpandConstant('{app}')) and
+       (CompareText(Legacy, ExpandConstant('{srcexe}')) <> 0)) then
+    begin
+      Result := CustomMessage('Running');
+      Exit;
+    end;
+  end;
+  if not IsAvailable(ExpandConstant('{app}\{#AppExe}')) or
+     not IsAvailable(ExpandConstant('{app}\app\{#AppExe}')) or
+     not IsAvailable(ExpandConstant('{app}\app\clrjit.dll')) or
+     not IsAvailable(ExpandConstant('{app}\app\coreclr.dll')) then
+  begin
+    Result := CustomMessage('Running');
+    Exit;
+  end;
+  if not FileExists(Legacy) then Exit;
   // The legacy updater can start the installer from the old executable path.
   if CompareText(Legacy, ExpandConstant('{srcexe}')) = 0 then
   begin
