@@ -359,15 +359,35 @@ namespace WtSkin.WinUI
                 new HyperlinkButton { Content = T("问题反馈", "Issues"), NavigateUri = new Uri(Config.RepoUrl + "/issues") },
                 new HyperlinkButton { Content = T("开源协议", "License"), NavigateUri = new Uri(Config.RepoUrl + "/blob/main/LICENSE") });
             var support = Section(T("赞助", "Support"));
+            var codes = new Grid { ColumnSpacing = 16, RowSpacing = 16 };
+            codes.ColumnDefinitions.Add(new ColumnDefinition());
+            codes.ColumnDefinitions.Add(new ColumnDefinition());
+            codes.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            codes.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            support.Children.Add(codes);
             foreach (var (name, path) in new[] { (T("支付宝", "Alipay"), "alipay.jpg"), (T("微信", "WeChat"), "wechat.png") })
             {
-                var button = ActionButton(name, async (_, _) =>
+                var tile = new StackPanel { Spacing = 8, MaxWidth = 300 };
+                tile.Children.Add(new TextBlock { Text = name, HorizontalAlignment = HorizontalAlignment.Center });
+                var image = new Image
                 {
-                    var image = new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/" + path)), MaxHeight = 350 };
-                    await Dialog(name, image);
-                });
-                support.Children.Add(button);
+                    Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/" + path)),
+                    Stretch = Stretch.Uniform, MaxHeight = 350
+                };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(image, name);
+                tile.Children.Add(image);
+                Grid.SetColumn(tile, codes.Children.Count);
+                codes.Children.Add(tile);
             }
+            var second = (FrameworkElement)codes.Children[1];
+            codes.SizeChanged += (_, args) =>
+            {
+                bool stack = args.NewSize.Width < 400;
+                codes.ColumnDefinitions[1].Width = stack ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+                codes.ColumnSpacing = stack ? 0 : 16;
+                Grid.SetRow(second, stack ? 1 : 0);
+                Grid.SetColumn(second, stack ? 0 : 1);
+            };
         }
     }
 }

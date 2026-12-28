@@ -157,13 +157,19 @@
                 </Grid>
                 <Grid x:Name="SkinPage" Visibility="Collapsed" RowSpacing="18" SizeChanged="ResizeSkinPage">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                    <Grid>
+                    <StackPanel Spacing="10">
                         <TextBlock x:Name="SkinTitle" Style="{StaticResource SectionTitle}"/>
-                        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="10">
-                            <TextBox x:Name="Search" Width="235" TextChanged="SearchChanged"/>
-                            <Button x:Name="RefreshSkins" Click="RefreshSkinList"/>
-                        </StackPanel>
-                    </Grid>
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="NationFilter" Width="176" SelectionChanged="NationChanged"/>
+                            <TextBox Grid.Column="1" x:Name="Search" TextChanged="SearchChanged"/>
+                            <Button Grid.Column="2" x:Name="RefreshSkins" Click="RefreshSkinList"/>
+                        </Grid>
+                    </StackPanel>
                     <Grid Grid.Row="1" ColumnSpacing="16">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="SkinDetailColumn" Width="300"/></Grid.ColumnDefinitions>
                         <Grid>

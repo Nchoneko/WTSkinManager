@@ -53,6 +53,44 @@ namespace WtSkin.WinUI
             var library = await Task.Run(() => ManagerSkins.BuildLibrary(InstalledSkins.Scan(root)));
             if (request != skinScan || root != Config.UserSkinsDir) return;
             vehicles = library.Vehicles;
+            UpdateNations();
+            ShowVehicles();
+        }
+
+        private string nationCode;
+        private static string NationCode(ManagerVehicleEntry vehicle) => vehicle.Skin.Nation ?? "";
+
+        private void UpdateNations()
+        {
+            var groups = vehicles.GroupBy(NationCode, StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(g => g.Count())
+                .ThenBy(g => g.Key.Length == 0 ? int.MaxValue : NationInfo.Rank(g.Key))
+                .ThenBy(g => g.Key, StringComparer.OrdinalIgnoreCase);
+            NationFilter.SelectionChanged -= NationChanged;
+            try
+            {
+                NationFilter.Items.Clear();
+                NationFilter.Items.Add(new ComboBoxItem { Content = T("全部国家", "All nations") + $"  ({vehicles.Count})" });
+                int index = 0;
+                foreach (var group in groups)
+                {
+                    if (string.Equals(nationCode, group.Key, StringComparison.OrdinalIgnoreCase))
+                        index = NationFilter.Items.Count;
+                    NationFilter.Items.Add(new ComboBoxItem
+                    {
+                        Content = NameMap.NationName(group.Key) + $"  ({group.Count()})", Tag = group.Key
+                    });
+                }
+                NationFilter.SelectedIndex = index;
+                if (index == 0) nationCode = null;
+            }
+            finally { NationFilter.SelectionChanged += NationChanged; }
+        }
+
+        private void NationChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (NationFilter.SelectedItem is not ComboBoxItem item) return;
+            nationCode = item.Tag as string;
             ShowVehicles();
         }
 
@@ -65,9 +103,7 @@ namespace WtSkin.WinUI
         {
             if (e.NewSize.Width == e.PreviousSize.Width) return;
             double detail = Math.Clamp(Math.Round(e.NewSize.Width * 0.32), 190, 300);
-            double search = Math.Clamp(e.NewSize.Width - 245, 130, 235);
             if (SkinDetailColumn.Width.Value != detail) SkinDetailColumn.Width = new GridLength(detail);
-            if (Search.Width != search) Search.Width = search;
         }
 
         private void ResizeVehicles(object sender, RoutedEventArgs e)
@@ -130,7 +166,9 @@ namespace WtSkin.WinUI
             var selectedSkins = Skins.SelectedItems.Cast<Row>().Select(r => r.Skin.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
             string query = Search.Text.Trim();
             bool Match(string text) => text.Contains(query, StringComparison.OrdinalIgnoreCase);
-            var rows = vehicles.Where(v => Match(v.Title) || Match(v.Skin.FullName) || Match(v.Folder) ||
+            var rows = vehicles
+                .Where(v => nationCode == null || string.Equals(NationCode(v), nationCode, StringComparison.OrdinalIgnoreCase))
+                .Where(v => Match(v.Title) || Match(v.Skin.FullName) || Match(v.Folder) ||
                     Match(v.Skin.NationName) || v.Items.Any(item => Match(item.Name)))
                 .Select(v => new Row { Title = v.Title, Detail = v.Folder, Vehicle = v }).ToArray();
             Vehicles.ItemsSource = rows;

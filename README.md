@@ -6,11 +6,11 @@
 
 在 Windows 上为《战争雷霆》安装和管理自定义涂装与语音包。一个压缩包里有多个国家的同型载具时，可以对照图标、载具 ID 和目标目录，只安装勾选的部分。
 
-**v1.0.0.2 · WinUI 3**　[安装与升级](#install-zh) · [导入涂装](#import-zh) · [涂装管理](#skins-zh) · [语音包](#voice-zh) · [设置与图标包](#settings-zh) · [构建](#build)
+**v1.0.0.3 · WinUI 3**　[安装与升级](#install-zh) · [导入涂装](#import-zh) · [涂装管理](#skins-zh) · [语音包](#voice-zh) · [设置与图标包](#settings-zh) · [构建](#build)
 
-![涂装管理中选中伊朗 F-14A，右侧列出两款涂装](docs/winui/skins.png)
+![涂装管理的国家筛选、搜索栏和三辆示例载具](docs/winui/skins.png)
 
-> 截图来自 v1.0.0.2 的示例目录。载具图标包单独下载。项目与 Gaijin Entertainment 无隶属关系。
+> 涂装管理截图来自 v1.0.0.3，其他页面截图来自 v1.0.0.2。载具图标包单独下载。项目与 Gaijin Entertainment 无隶属关系。
 
 <a id="install-zh"></a>
 
@@ -21,7 +21,7 @@
 3. 升级前关闭管理器，核对安装器识别的原目录。原地升级保留配置。根目录的 `WTSkinManager.exe` 用于启动，`app` 存放运行时，`data` 默认存放用户数据。
 4. 首次启动请阅读[用户协议](USER_AGREEMENT.md)。在 **设置 → 使用偏好 → 游戏目录** 自动检测或手动选择 War Thunder 根目录。选择包含 `UserSkins` 的上一级目录。
 
-**检查更新**　检查结果缓存 1 分钟。已安装早期 v1.0.0.2 的用户请手动下载同版本安装包升级。可在「设置 → 更新与日志」开启启动检查，或手动检查、下载安装包并在校验通过后启动安装。3.9.36 及后续版本按正式版发布日期检查，同版本不会重复提示。3.9.35 及更早版本请手动升级。
+**检查更新**　检查结果缓存 1 分钟。可在「设置 → 更新与日志」开启启动检查，或手动检查、下载安装包并在校验通过后启动安装。3.9.36 及后续版本按正式版发布日期检查，同版本不会重复提示。3.9.35 及更早版本请手动升级。
 
 <a id="import-zh"></a>
 
@@ -43,6 +43,7 @@
 
 ## 涂装管理
 
+- 打开「全部国家」查看各国载具数量，选择科技树国家后即可在该范围内搜索。刷新时会保留所选国家，若该国已没有载具则回到「全部国家」。
 - 按载具名称、国家、目录或涂装名搜索。卡片随窗口宽度排列，最多四列，显示图标、简称、全名、国家、目录和涂装数量。简体中文优先使用科技树简称。遇到同名载具，请核对国家标记和目录 ID。
 - 点击卡片，在右侧勾选一项或多项涂装，打开文件夹、备份或删除。删除需要确认，备份成功后才会删除选中项。手动调整磁盘目录后点击「刷新」。
 - 在 **设置 → 使用偏好** 打开备份目录或查看导入日志。手动恢复前先保留当前文件，再将备份中的涂装放回对应载具目录并刷新。请另外保存重要文件。
@@ -81,7 +82,7 @@
 | 发布者签名 | 查看、补装或移除当前用户的受信任发布者证书。仅在了解并信任证书来源时安装。安装证书不会为未签名的程序添加签名。 |
 | 更新与日志 | 启动检查、手动更新、发布页、上次检查时间、更新日志和更早版本 |
 | 涂装包下载 | 下载入口、导入或删除载具图标包、查看图标包状态 |
-| 关于 | 版本信息、问题反馈、开源协议和赞助 |
+| 关于 | 版本信息、问题反馈、开源协议。支付宝和微信赞助码直接并排显示，窄窗口自动上下排列。 |
 
 **卡片没有图片？** 载具图标包约 291 MB，单独分发。下载后如有外层压缩包，请解压到得到 `vehicles.zip` 为止。进入「设置 → 涂装包下载」，拖入或选择这个 ZIP。没有图标包时显示占位图，仍可导入涂装。
 
@@ -99,7 +100,7 @@
 
 Manage custom War Thunder skins and voice packs on Windows. When a ZIP contains skins for several variants, check the vehicle ID, nation badge and destination before choosing which ones to install.
 
-**v1.0.0.2 · WinUI 3**　[Install](#install-en) · [Import](#import-en) · [Manage skins](#skins-en) · [Voice packs](#voice-en) · [Settings](#settings-en) · [Build](#build)
+**v1.0.0.3 · WinUI 3**　[Install](#install-en) · [Import](#import-en) · [Manage skins](#skins-en) · [Voice packs](#voice-en) · [Settings](#settings-en) · [Build](#build)
 
 <a id="install-en"></a>
 
@@ -110,7 +111,7 @@ Manage custom War Thunder skins and voice packs on Windows. When a ZIP contains 
 3. Close the manager before upgrading and check the installation path detected by setup. In-place upgrades preserve settings. Launch `WTSkinManager.exe` from the installation root. Runtime files live in `app` and user data defaults to `data`.
 4. Read the [user agreement](USER_AGREEMENT.md). Under **Settings → Preferences**, auto-detect or select the War Thunder root folder containing `UserSkins`. Switch languages under **Settings → Appearance → Language**.
 
-Checks reuse cached results for one minute. If you installed the earlier v1.0.0.2 build, download the replacement installer manually. Enable startup checks or open **Updates and logs** to check manually, download a verified update and launch setup. From 3.9.36 onward, update checks use stable release dates and skip the current version. Upgrade manually from 3.9.35 or earlier.
+Checks reuse cached results for one minute. Enable startup checks or open **Updates and logs** to check manually, download a verified update and launch setup. From 3.9.36 onward, update checks use stable release dates and skip the current version. Upgrade manually from 3.9.35 or earlier.
 
 <a id="import-en"></a>
 
@@ -132,7 +133,9 @@ For example, `UserSkins/template_f_35a_germany/Winter/` holds one skin for the G
 
 ## Manage skins
 
-![Selected F-14A with two sample skins](docs/winui/skins.png)
+![Nation filter and search with three sample vehicles](docs/winui/skins.png)
+
+Use **All nations** to see vehicle counts and filter by tech tree. Search applies within the selected nation. Refresh keeps the selection unless the nation has no vehicles left.
 
 Search by vehicle, nation, folder or skin name. The grid fits up to four columns. Cards show the icon, title, full name, nation, folder and skin count. Simplified Chinese prefers tech-tree names. Check the nation symbol and folder ID to distinguish variants.
 
@@ -169,7 +172,7 @@ Select a card and check one or more skins on the right. Open the folder, back up
 | Publisher | Inspect, install or remove a trusted publisher certificate for the current user. Only trust a verified source. Installing a certificate does not sign unsigned software. |
 | Updates and logs | Startup and manual checks, release page, last check and version history |
 | Icon packs | Download links, status, import and removal |
-| About | Version, feedback, license and donations |
+| About | Version, feedback, and license. Alipay and WeChat support codes appear side by side and stack on narrow screens. |
 
 **Missing vehicle pictures?** Download the separate icon pack (about 291 MB) from [Google Drive](https://drive.google.com/file/d/1Xgo_oAew1j6c37l1pP0UnnIR8sXJ6fiU/view?usp=sharing), [Baidu](https://pan.baidu.com/s/1DMcRFAl16eaxmwVnKb-lEA?pwd=bedy), [Quark](https://pan.quark.cn/s/dad0fa59501a) or [123 Pan](https://1816316610.share.123pan.cn/123pan/mqhqVv-QiRG3?pwd=ilAq#). Extract any outer archive, then drop or select `vehicles.zip` under **Settings → Icon packs**. Skin imports work with placeholder images too.
 
