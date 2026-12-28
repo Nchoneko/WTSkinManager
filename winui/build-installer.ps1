@@ -21,6 +21,15 @@ if ($LASTEXITCODE -ne 0) { throw 'WinUI publish failed.' }
 foreach ($file in 'WTSkinManager.WinUI.exe','WTSkinManager.WinUI.pri','MainWindow.xbf','App.xbf','Microsoft.ui.xaml.dll','coreclr.dll','Assets\app.ico') {
     if (!(Test-Path (Join-Path $payload $file))) { throw "Missing $file" }
 }
+# A manual install has no publishedAt marker. Check the actual published DLL.
+$assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes((Join-Path $payload 'WTSkinManager.WinUI.dll')))
+$stamp = $assembly.GetManifestResourceStream('build-info.dat')
+if (!$stamp) { throw 'Missing embedded build-info.dat in the WinUI assembly.' }
+$reader = [IO.StreamReader]::new($stamp)
+try { $line = $reader.ReadToEnd().Trim() } finally { $reader.Dispose() }
+if ($line -notmatch '^buildUtc=(.+Z)$') { throw 'Missing UTC build time.' }
+$utc = [DateTime]::ParseExact($Matches[1], 'o', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
+Write-Host "Verified embedded build time: $($utc.ToString('o'))"
 $packages = (dotnet nuget locals global-packages --list) -replace '^[^:]+:\s*',''
 $runtime = (Get-Content (Join-Path $payload 'WTSkinManager.WinUI.runtimeconfig.json') -Raw | ConvertFrom-Json).runtimeOptions.includedFrameworks
 $dotnet = Join-Path $packages ('microsoft.netcore.app.runtime.win-x64\' + $runtime[0].version)

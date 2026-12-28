@@ -35,7 +35,9 @@
     <Content Include="../assets/icons/app.ico" Link="Assets/app.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../assets/icons/icon-256.png" Link="Assets/App.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <Target Name="EmbedWinUIBuildTime" BeforeTargets="PrepareResources">
+  <!-- Add the stamp before MSBuild collects resources for the compiler. -->
+  <Target Name="EmbedWinUIBuildTime" BeforeTargets="AssignTargetPaths">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
     <PropertyGroup>
       <BuildStamp>$(IntermediateOutputPath)build-info.dat</BuildStamp>
     </PropertyGroup>

@@ -347,10 +347,22 @@ namespace WtSkin.WinUI
                 var check = new TaskCompletionSource<UpdateCheckResult>(TaskCreationOptions.RunContinuationsAsynchronously);
                 UpdateService.CheckAsync(false, result => check.TrySetResult(result));
                 var update = await check.Task;
+                if (update.Failure != UpdateFailure.None || update.State == UpdateState.Failed)
+                {
+                    string message = update.Failure == UpdateFailure.RateLimit
+                        ? T("GitHub 请求次数已达上限，请稍后重试。", "GitHub rate limit reached. Please try again later.")
+                        : update.Failure == UpdateFailure.Network
+                            ? T("无法连接 GitHub，请检查网络后重试。", "Cannot reach GitHub. Check your connection and retry.")
+                            : T("无法读取发布信息，请稍后重试。", "Could not read release information. Please try again later.");
+                    await Dialog(T("检查更新失败", "Update check failed"), message);
+                    return;
+                }
                 if (update.State != UpdateState.NewVersion)
                 {
-                    await Dialog(button.Content.ToString(), update.State == UpdateState.Failed ?
-                        update.ErrorDetail : T("已是最新版本", "Up to date"));
+                    await Dialog(button.Content.ToString(), ReleaseDates.Baseline() == DateTime.MinValue
+                        ? T("无法确定当前版本的发布日期，请到发布页核对版本。",
+                            "The current release date is unknown. Check the releases page.")
+                        : T("已是最新版本", "Up to date"));
                     return;
                 }
                 if (!UpdateUrls.IsAllowed(update.DownloadUrl) || !update.DownloadUrl.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))

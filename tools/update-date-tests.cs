@@ -51,6 +51,10 @@ internal static class UpdateDateTests
             var cached = UpdateService.CachedResult();
             Check(failure.State == UpdateState.UpToDate && cached.State == UpdateState.UpToDate &&
                 cached.FromCache && UpdateService.ReadCache().IsFresh, "silent failure and cache");
+            Check(failure.Failure == UpdateFailure.Network && cached.Failure == UpdateFailure.Network,
+                "manual checks can distinguish live and cached failures");
+            Check(ReleaseDates.IsNew("1.0.0.2", baseline, "v1.0.0.3", "WTSkinManager v1.0.0.3", After),
+                "WinUI 1.0.0.2 detects later 1.0.0.3");
             var selected = ReleaseDates.Latest(new List<object>
             {
                 Release("v1.0.0", After, true), Release("v1.1.0", After, false, true),
